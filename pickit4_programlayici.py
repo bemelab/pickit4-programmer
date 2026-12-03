@@ -22,7 +22,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "PICkit4 Programlayici"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
@@ -41,9 +41,15 @@ TOOLS = [
 
 # Exit codes observed from ipecmd, with a Turkish hint for the user
 EXIT_HINTS = {
+    7: "Dogrulama basarisiz. Hex'te kod korumasi (CP) aciksa programlamadan sonra "
+       "okunan icerik 0 gelir; bu durumda ayri dogrulama yapilamaz.",
     9: "Programlayici bulunamadi: PICkit USB'ye takili mi, MPLAB X / IPE acik mi "
        "(aciksa kapatin), seri no dogru mu?",
 }
+
+# ipecmd is a Java program; with a Turkish locale it cannot parse "-W3.3" and
+# silently falls back to the default VDD. Force an English locale.
+JAVA_LOCALE_OPTIONS = "-Duser.language=en -Duser.country=US"
 
 # AVR / SAM interfaces for -ORI
 AVR_INTERFACES = ["", "UPDI", "ISP", "JTAG", "SWD", "PDI", "TPI"]
@@ -127,6 +133,38 @@ def device_family(name):
         if n.startswith(prefix):
             return family
     return ""
+
+
+def read_hex_bytes(path):
+    """Parse an Intel hex file into {address: byte}."""
+    data = {}
+    base = 0
+    with open(path, "r", encoding="ascii", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line.startswith(":") or len(line) < 11:
+                continue
+            count = int(line[1:3], 16)
+            addr = int(line[3:7], 16)
+            rtype = int(line[7:9], 16)
+            payload = bytes.fromhex(line[9:9 + 2 * count])
+            if rtype == 4:
+                base = int.from_bytes(payload, "big") << 16
+            elif rtype == 2:
+                base = int.from_bytes(payload, "big") << 4
+            elif rtype == 0:
+                for i, b in enumerate(payload):
+                    data[base + addr + i] = b
+    return data
+
+
+def pic18_code_protected(path):
+    """True when a PIC18 (K40/Q family) hex sets CP in CONFIG5L (0x300008 bit0 = 0)."""
+    try:
+        cfg = read_hex_bytes(path).get(0x300008)
+    except (OSError, ValueError):
+        return False
+    return cfg is not None and not (cfg & 0x01)
 
 
 def load_settings():
@@ -253,7 +291,7 @@ class App(tk.Tk):
         ttk.Label(f_v, text="Gerilim (V):").pack(side="left")
         ttk.Combobox(f_v, textvariable=self.v_voltage, width=5,
                      values=["5.0", "3.3", "3.0", "2.5", "1.8"]).pack(side="left", padx=4)
-        ttk.Checkbutton(f_opt, text="Programladiktan sonra dogrula", variable=self.v_verify).grid(
+        ttk.Label(f_opt, text="(Programla yazarken dogrular)").grid(
             row=0, column=2, sticky="w", **pad)
         ttk.Checkbutton(f_opt, text="Yazmadan once cihaz kimligini denetle",
                         variable=self.v_verify_id).grid(row=1, column=0, sticky="w", **pad)
@@ -454,9 +492,8 @@ class App(tk.Tk):
         if not self._confirm("Kart PROGRAMLANACAK (eski icerik silinir).", f"Hex: {hex_path}"):
             return
         self._remember_hex(hex_path)
+        # -M already programs and verifies; a separate -Y fails on code-protected parts
         args += ["-F" + hex_path, "-M"]
-        if self.v_verify.get():
-            args.append("-Y")
         if self.v_verify_id.get():
             args.append("-OV")
         if self.v_keep_ee.get():
@@ -466,8 +503,14 @@ class App(tk.Tk):
     def do_verify(self):
         args = self._base_args()
         hex_path = self._hex_path()
-        if args and hex_path:
-            self._run(args + ["-F" + hex_path, "-Y"], "Dogrulama")
+        if not args or not hex_path:
+            return
+        if pic18_code_protected(hex_path) and not messagebox.askyesno(
+                APP_NAME, "Bu hex'te kod korumasi (CP) acik: programlanmis kart okunamaz, "
+                          "dogrulama basarisiz cikar.\n(Programla zaten yazarken dogrular.)\n\n"
+                          "Yine de denensin mi?"):
+            return
+        self._run(args + ["-F" + hex_path, "-Y"], "Dogrulama")
 
     def do_read(self):
         args = self._base_args()
@@ -529,12 +572,14 @@ class App(tk.Tk):
         start = time.time()
         try:
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            env = dict(os.environ)
+            env["JAVA_TOOL_OPTIONS"] = JAVA_LOCALE_OPTIONS
             self.process = subprocess.Popen(args, cwd=WORK_DIR, stdout=subprocess.PIPE,
                                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                            creationflags=flags)
+                                            creationflags=flags, env=env)
             for raw in self.process.stdout:
                 line = raw.decode("cp1254", errors="replace").rstrip()
-                if line:
+                if line and not line.startswith("Picked up JAVA_TOOL_OPTIONS"):
                     self.out_queue.put(("line", line))
             code = self.process.wait()
         except OSError as exc:

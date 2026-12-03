@@ -1,6 +1,6 @@
 # PICkit4 Programlayıcı
 
-Son güncelleme: 03.12.2026 · Sürüm 1.0.0
+Son güncelleme: 03.12.2026 · Sürüm 1.0.1
 
 Microchip **PICkit 4** (ve PICkit 3, Snap, ICD 3/4, PKOB4, REAL ICE) için Python / Tkinter ile yazılmış masaüstü programlama arayüzü. Arka uç MPLAB X ile gelen `ipecmd.exe` (MPLAB IPE komut satırı). Bu nedenle pk2cmd'nin desteklemediği PICkit4 ve bütün aileler kullanılabilir: PIC10/12/16/18, PIC24, dsPIC, **PIC32**, AVR, SAM. Tek koşul, ailenin cihaz paketinin (DFP) kurulu olması.
 
@@ -31,7 +31,9 @@ Programla ve Sil, işlemciyi, programlayıcıyı ve beslemeyi gösteren bir onay
 
 ## Notlar
 
-- `ipecmd` Java tabanlıdır: her işlem 10–20 sn sürer.
+- `ipecmd` Java tabanlıdır: her işlem 10–20 sn sürer. Türkçe yerel ayarda `-W3.3` gerilimini okuyamayıp varsayılana (3.00 V) düştüğü için araç onu İngilizce yerel ayarla başlatır.
+- Kod korumalı (CP) hex'lerde Programla yazarken doğrular; ayrı Doğrula başarısız çıkar (kod 7).
+- İlk bağlantıda ipecmd PICkit4'ün yazılımını kendiliğinden günceller.
 - MPLAB X ya da IPE açıkken PICkit'i tutar; "Programlayıcı bulunamadı (kod 9)" görülürse onları kapatın.
 - Ayarlar `ayarlar.json`'da tutulur (git dışı).
 - Kod tanımlayıcıları ve yorumlar İngilizce, ekran metinleri Türkçe.
@@ -40,4 +42,5 @@ Programla ve Sil, işlemciyi, programlayıcıyı ve beslemeyi gösteren bir onay
 
 | Sürüm | Tarih | Değişiklik |
 |---|---|---|
-| 1.0.0 | 03.12.2026 | İlk sürüm: ipecmd arka ucu, işlemci listesi kurulu paketlerden, programla / doğrula / oku / sil / boş denetimi / checksum. Kartsız denendi (kod 9 doğru yorumlanıyor); PICkit4 ile kartta henüz denenmedi. |
+| 1.0.1 | 03.12.2026 | PICkit4 ile kartta denendi: bir PIC18F65K40 kartı (PICkit'ten 3.3 V) yazıldı, kullanıcı kimliği okundu. ipecmd İngilizce yerel ayarla çalıştırılıyor (3.3 V isteği 3.00 yerine 3.25 V veriyor). Programla artık ayrı `-Y` göndermiyor; Doğrula kod korumalı hex'te uyarıyor; kod 7 açıklaması. |
+| 1.0.0 | 03.12.2026 | İlk sürüm: ipecmd arka ucu, işlemci listesi kurulu paketlerden, programla / doğrula / oku / sil / boş denetimi / checksum. Kartsız denendi (kod 9 doğru yorumlanıyor). |
