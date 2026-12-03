@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
-"""PICkit4 Programlayici - Tkinter front end for Microchip MPLAB IPE ipecmd.exe.
+"""PICkit4 Programlayici - Tkinter front end for Microchip MPLAB IPE ipecmd.
 
 Drives PICkit4 (and the other tools ipecmd knows: PICkit3, SNAP, ICD4, PKOB4 ...)
 for every device family that has an installed device pack (PIC10/12/16/18,
 PIC24, dsPIC, PIC32, AVR ...).
 
-Code identifiers and comments are English / ASCII; screen texts are Turkish.
+Code identifiers and comments are English / ASCII. Screen texts are in the
+TEXTS table below, Turkish and English; the language is chosen from the menu.
 """
 
 import glob
 import json
 import os
+import platform
 import queue
 import re
 import subprocess
@@ -19,16 +21,198 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_NAME = "PICkit4 Programlayici"
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
+APP_DATE = "03.12.2026"
+APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
+PROJECT_URL = "https://github.com/bemelab/pickit4-programlayici"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
 # Portable ipecmd copy made by hazirla_ipe.py; used first when present
 BUNDLED_IPE_DIR = os.path.join(SCRIPT_DIR, "ipe")
 WORK_DIR = os.path.join(tempfile.gettempdir(), "pickit4_programlayici")
+
+LANGUAGES = [("tr", "T\u00fcrk\u00e7e"), ("en", "English")]
+
+# Screen texts: key -> (Turkish, English). Placeholders use str.format.
+TEXTS = {
+    "app_name": ("PICkit4 Programlay\u0131c\u0131", "PICkit4 Programmer"),
+    # menus
+    "menu_file": ("Dosya", "File"),
+    "menu_exit": ("\u00c7\u0131k\u0131\u015f", "Exit"),
+    "menu_language": ("Dil", "Language"),
+    "menu_help": ("Yard\u0131m", "Help"),
+    "menu_about": ("Hakk\u0131nda", "About"),
+    # main window
+    "frame_ipecmd": ("MPLAB IPE (ipecmd)", "MPLAB IPE (ipecmd)"),
+    "btn_browse": ("Se\u00e7...", "Browse..."),
+    "btn_find": ("Bul", "Find"),
+    "frame_device": ("\u0130\u015flemci ve programlay\u0131c\u0131", "Device and programmer"),
+    "lbl_part": ("\u0130\u015flemci:", "Device:"),
+    "btn_detect": ("Karttan bul", "Detect on board"),
+    "lbl_tool": ("Programlay\u0131c\u0131:", "Programmer:"),
+    "lbl_serial": ("Seri no (bo\u015f = ilk bulunan):", "Serial no (empty = first found):"),
+    "lbl_avr_if": ("AVR/SAM aray\u00fcz:", "AVR/SAM interface:"),
+    "frame_hex": ("Hex dosyas\u0131", "Hex file"),
+    "frame_options": ("Se\u00e7enekler", "Options"),
+    "opt_power": ("Kart\u0131 programlay\u0131c\u0131dan besle", "Power target from programmer"),
+    "lbl_voltage": ("Gerilim (V):", "Voltage (V):"),
+    "note_verify": ("(Programla yazarken do\u011frular)", "(Program verifies while writing)"),
+    "opt_verify_id": ("Yazmadan \u00f6nce cihaz kimli\u011fini denetle", "Check device ID before writing"),
+    "opt_release": ("Bitince reset'ten b\u0131rak", "Release from reset when done"),
+    "opt_keep_ee": ("EEPROM'u koru", "Preserve EEPROM"),
+    "opt_lvp": ("D\u00fc\u015f\u00fck gerilim programlama (LVP)", "Low voltage programming (LVP)"),
+    "opt_vdd_first": ("\u00d6nce VDD (VPP yerine)", "VDD first (instead of VPP)"),
+    "btn_read_id": ("Kimlik oku", "Read ID"),
+    "btn_program": ("Programla", "Program"),
+    "btn_verify": ("Do\u011frula", "Verify"),
+    "btn_read": ("Oku (hex'e)", "Read (to hex)"),
+    "btn_erase": ("Sil", "Erase"),
+    "btn_blank": ("Bo\u015f mu?", "Blank check"),
+    "btn_checksum": ("Hex checksum", "Hex checksum"),
+    "btn_stop": ("Durdur", "Stop"),
+    "btn_clear_log": ("G\u00fcnl\u00fc\u011f\u00fc temizle", "Clear log"),
+    "frame_log": ("\u00c7\u0131kt\u0131", "Output"),
+    "status_ready": ("Haz\u0131r", "Ready"),
+    # operation titles
+    "op_read_id": ("Kimlik okuma", "Read ID"),
+    "op_program": ("Programlama", "Programming"),
+    "op_verify": ("Do\u011frulama", "Verify"),
+    "op_read": ("Okuma", "Read"),
+    "op_erase": ("Silme", "Erase"),
+    "op_blank": ("Bo\u015f denetimi", "Blank check"),
+    "op_checksum": ("Hex checksum", "Hex checksum"),
+    "op_detect": ("\u0130\u015flemci arama", "Device detection"),
+    "status_running": ("{title} s\u00fcr\u00fcyor...", "{title} running..."),
+    "status_done": ("{title} tamam", "{title} done"),
+    "status_failed": ("{title} ba\u015far\u0131s\u0131z (kod {code})", "{title} failed (code {code})"),
+    "status_detecting": ("\u0130\u015flemci aran\u0131yor...", "Detecting device..."),
+    "log_done": ("{title} TAMAM ({secs:.1f} sn)", "{title} OK ({secs:.1f} s)"),
+    "log_failed": ("{title} BA\u015eARISIZ, \u00e7\u0131k\u0131\u015f kodu {code} ({secs:.1f} sn)",
+                   "{title} FAILED, exit code {code} ({secs:.1f} s)"),
+    # ipecmd location and device list
+    "log_local_ipecmd": ("Yerel ipecmd kullan\u0131l\u0131yor (MPLAB X gerekmez): {path}",
+                         "Using the local ipecmd (no MPLAB X needed): {path}"),
+    "log_ipecmd_found": ("ipecmd bulundu: {path}", "ipecmd found: {path}"),
+    "msg_ipecmd_missing": ("ipecmd bulunamad\u0131. Program klas\u00f6r\u00fcnde ipe\\ yok, "
+                           "MPLAB X / IPE de kurulu de\u011fil.",
+                           "ipecmd not found. There is no ipe\\ in the program folder "
+                           "and MPLAB X / IPE is not installed."),
+    "log_ipecmd_missing": ("ipecmd bulunamad\u0131: program klas\u00f6r\u00fcnde ipe\\ yok, MPLAB X de "
+                           "kurulu de\u011fil. MPLAB X olan bir bilgisayarda "
+                           "'python -I hazirla_ipe.py' ile ipe\\ haz\u0131rlay\u0131n.",
+                           "ipecmd not found: there is no ipe\\ in the program folder and MPLAB X "
+                           "is not installed. Build ipe\\ with 'python -I hazirla_ipe.py' on a "
+                           "computer that has MPLAB X."),
+    "log_devices": ("Kurulu paketlerde {count} i\u015flemci: {summary}",
+                    "{count} devices in the installed packs: {summary}"),
+    "family_other": ("di\u011fer", "other"),
+    "log_no_pic32": ("Not: PIC32 paketi yok. MPLAB X > Tools > Packs ile PIC32MX_DFP / "
+                     "PIC32MZ-EF_DFP ... kurun",
+                     "Note: no PIC32 pack. Install PIC32MX_DFP / PIC32MZ-EF_DFP ... with "
+                     "MPLAB X > Tools > Packs"),
+    "log_no_pic32_local": (", sonra 'python -I hazirla_ipe.py' ile ipe\\ yi yenileyin.",
+                           ", then rebuild ipe\\ with 'python -I hazirla_ipe.py'."),
+    "log_no_pic32_installed": ("; listeye kendili\u011finden gelir.",
+                               "; they appear in the list by themselves."),
+    "dlg_ipecmd": ("ipecmd se\u00e7", "Select ipecmd"),
+    "dlg_hex": ("Hex dosyas\u0131 se\u00e7", "Select hex file"),
+    "dlg_all_files": ("T\u00fcm\u00fc", "All files"),
+    "dlg_save_read": ("Okunan i\u00e7eri\u011fi kaydet", "Save the read content"),
+    # processor from hex / board
+    "log_hex_part_unknown": ("Hex'in i\u015flemcisi proje dosyalar\u0131ndan bulunamad\u0131; "
+                             "elle se\u00e7in ya da 'Karttan bul'.",
+                             "The device of the hex was not found in the project files; "
+                             "select it by hand or use 'Detect on board'."),
+    "log_hex_part": ("\u0130\u015flemci hex'ten: {part}  ({source})",
+                     "Device from the hex: {part}  ({source})"),
+    "log_hex_part_same": ("Hex'in i\u015flemcisi se\u00e7ili i\u015flemciyle ayn\u0131: {part}",
+                          "The hex device matches the selected device: {part}"),
+    "msg_no_candidates": ("Denenecek i\u015flemci yok. \u0130\u015flemciyi bir kez elle se\u00e7in.",
+                          "No device to try. Select the device by hand once."),
+    "log_detect_list": ("Denenecek: {parts}  (her biri ~18 sn)", "To try: {parts}  (~18 s each)"),
+    "log_trying": ("--- {part} deneniyor ---", "--- trying {part} ---"),
+    "log_not_part": ("{part} de\u011fil.", "Not {part}."),
+    "log_none_matched": ("Bilinen i\u015flemcilerden hi\u00e7biri de\u011fil: i\u015flemciyi elle se\u00e7in "
+                         "(bir kez bulunan sonra listeye eklenir).",
+                         "None of the known devices: select the device by hand "
+                         "(once found it is added to the list)."),
+    "log_detected": ("Karttaki i\u015flemci: {part}", "Device on the board: {part}"),
+    "log_stopped": ("\u0130\u015flem durduruldu.", "Operation stopped."),
+    "log_cannot_run": ("\u00c7al\u0131\u015ft\u0131r\u0131lamad\u0131: {error}", "Could not run: {error}"),
+    "log_no_response": ("Kart yan\u0131t vermiyor: PICkit-kart ba\u011flant\u0131s\u0131n\u0131 (pin 1 MCLR), "
+                        "beslemeyi ve se\u00e7ili i\u015flemciyi denetleyin.",
+                        "The board does not answer: check the PICkit-board connection "
+                        "(pin 1 MCLR), the power and the selected device."),
+    # input checks and confirmations
+    "msg_bad_ipecmd": ("ipecmd yolu ge\u00e7ersiz (ipecmd.jar ise yan\u0131nda Java da olmal\u0131).",
+                       "Invalid ipecmd path (for ipecmd.jar the Java runtime must be next to it)."),
+    "msg_select_part": ("\u0130\u015flemci se\u00e7in ya da 'Karttan bul'a bas\u0131n.",
+                        "Select a device or press 'Detect on board'."),
+    "msg_part_not_installed": ("'{part}' kurulu paketlerde yok. Yine de denensin mi?",
+                               "'{part}' is not in the installed packs. Try anyway?"),
+    "msg_bad_voltage": ("Gerilim ge\u00e7ersiz.", "Invalid voltage."),
+    "msg_voltage_range": ("Gerilim 1.8 - 5.5 V aras\u0131nda olmal\u0131.",
+                          "Voltage must be between 1.8 and 5.5 V."),
+    "msg_select_hex": ("Hex dosyas\u0131 se\u00e7in.", "Select a hex file."),
+    "msg_hex_missing": ("Hex dosyas\u0131 yok:\n{path}", "Hex file not found:\n{path}"),
+    "confirm_part": ("\u0130\u015flemci", "Device"),
+    "confirm_tool": ("Programlay\u0131c\u0131", "Programmer"),
+    "confirm_power_tool": ("Kart beslemesi: programlay\u0131c\u0131dan {volt} V",
+                           "Target power: from the programmer, {volt} V"),
+    "confirm_power_ext": ("Kart beslemesi: harici", "Target power: external"),
+    "confirm_continue": ("Devam edilsin mi?", "Continue?"),
+    "confirm_program": ("Kart PROGRAMLANACAK (eski i\u00e7erik silinir).",
+                        "The board will be PROGRAMMED (old content is erased)."),
+    "confirm_erase": ("Kart\u0131n flash'\u0131 tamamen S\u0130L\u0130NECEK.",
+                      "The board flash will be completely ERASED."),
+    "msg_verify_cp": ("Bu hex'te kod korumas\u0131 (CP) a\u00e7\u0131k: programlanm\u0131\u015f kart okunamaz, "
+                      "do\u011frulama ba\u015far\u0131s\u0131z \u00e7\u0131kar.\n(Programla zaten yazarken do\u011frular.)\n\n"
+                      "Yine de denensin mi?",
+                      "Code protection (CP) is on in this hex: a programmed board cannot be "
+                      "read back, so verify fails.\n(Program already verifies while writing.)\n\n"
+                      "Try anyway?"),
+    "msg_busy_exit": ("\u0130\u015flem s\u00fcr\u00fcyor. Yine de \u00e7\u0131k\u0131ls\u0131n m\u0131?",
+                      "An operation is running. Exit anyway?"),
+    "msg_busy_language": ("\u0130\u015flem s\u00fcrerken dil de\u011fi\u015ftirilemez.",
+                          "The language cannot be changed while an operation is running."),
+    "hint_7": ("Do\u011frulama ba\u015far\u0131s\u0131z. Hex'te kod korumas\u0131 (CP) a\u00e7\u0131ksa programlamadan "
+               "sonra okunan i\u00e7erik 0 gelir; bu durumda ayr\u0131 do\u011frulama yap\u0131lamaz.",
+               "Verify failed. With code protection (CP) on in the hex, the content read "
+               "after programming is 0, so a separate verify is not possible."),
+    "hint_9": ("Programlay\u0131c\u0131 bulunamad\u0131: PICkit USB'ye tak\u0131l\u0131 m\u0131, MPLAB X / IPE a\u00e7\u0131k m\u0131 "
+               "(a\u00e7\u0131ksa kapat\u0131n), seri no do\u011fru mu?",
+               "Programmer not found: is the PICkit plugged into USB, is MPLAB X / IPE open "
+               "(close it), is the serial number right?"),
+    # about window
+    "about_title": ("Hakk\u0131nda", "About"),
+    "about_version": ("S\u00fcr\u00fcm {version} \u00b7 {date}", "Version {version} \u00b7 {date}"),
+    "about_desc": ("Microchip PICkit 4 (ve PICkit 3, Snap, ICD 3/4, PKOB4, REAL ICE) i\u00e7in "
+                   "programlama aray\u00fcz\u00fc. Arka u\u00e7 MPLAB IPE komut sat\u0131r\u0131 (ipecmd): "
+                   "PIC10/12/16/18, PIC24, dsPIC, PIC32, AVR ve SAM, cihaz paketi bulunan "
+                   "b\u00fct\u00fcn aileler.",
+                   "Programming front end for Microchip PICkit 4 (and PICkit 3, Snap, ICD 3/4, "
+                   "PKOB4, REAL ICE). Back end: the MPLAB IPE command line (ipecmd): "
+                   "PIC10/12/16/18, PIC24, dsPIC, PIC32, AVR and SAM, every family that has "
+                   "a device pack."),
+    "about_author": ("Geli\u015ftiren", "Developed by"),
+    "about_ipecmd": ("ipecmd", "ipecmd"),
+    "about_ipecmd_local": ("yerel kopya (ipe\\)", "local copy (ipe\\)"),
+    "about_ipecmd_installed": ("kurulu MPLAB X", "installed MPLAB X"),
+    "about_ipecmd_none": ("bulunamad\u0131", "not found"),
+    "about_devices": ("\u0130\u015flemci say\u0131s\u0131", "Devices"),
+    "about_runtime": ("\u00c7al\u0131\u015fma ortam\u0131", "Runtime"),
+    "about_project": ("Proje", "Project"),
+    "about_license": ("MPLAB IPE, Java ve cihaz paketleri Microchip Technology Inc.'e aittir; "
+                      "depoda bulunmaz, hazirla_ipe.py ile kurulu MPLAB X'ten kopyalan\u0131r.",
+                      "MPLAB IPE, Java and the device packs belong to Microchip Technology Inc.; "
+                      "they are not in the repository and are copied from an installed "
+                      "MPLAB X by hazirla_ipe.py."),
+    "about_close": ("Kapat", "Close"),
+}
 
 # Short tool names accepted by ipecmd -TP<name>
 TOOLS = [
@@ -41,13 +225,8 @@ TOOLS = [
     ("RICE", "REAL ICE"),
 ]
 
-# Exit codes observed from ipecmd, with a Turkish hint for the user
-EXIT_HINTS = {
-    7: "Dogrulama basarisiz. Hex'te kod korumasi (CP) aciksa programlamadan sonra "
-       "okunan icerik 0 gelir; bu durumda ayri dogrulama yapilamaz.",
-    9: "Programlayici bulunamadi: PICkit USB'ye takili mi, MPLAB X / IPE acik mi "
-       "(aciksa kapatin), seri no dogru mu?",
-}
+# Exit codes observed from ipecmd that have a hint text (TEXTS key)
+EXIT_HINTS = {7: "hint_7", 9: "hint_9"}
 
 # ipecmd is a Java program; with a Turkish locale it cannot parse "-W3.3" and
 # silently falls back to the default VDD. Force an English locale.
@@ -57,6 +236,7 @@ JAVA_LOCALE_OPTIONS = "-Duser.language=en -Duser.country=US"
 AVR_INTERFACES = ["", "UPDI", "ISP", "JTAG", "SWD", "PDI", "TPI"]
 
 DEFAULT_SETTINGS = {
+    "language": "tr",
     "ipecmd": "",
     "part": "",
     "tool": "PK4",
@@ -77,6 +257,22 @@ DEFAULT_SETTINGS = {
     "known_parts": ["PIC18F65K40", "PIC18F6310"],
     "recent_parts": [],
 }
+
+_language = "tr"
+
+
+def set_language(code):
+    global _language
+    _language = code if code in dict(LANGUAGES) else "tr"
+
+
+def t(key, **kwargs):
+    """Screen text in the current language."""
+    pair = TEXTS.get(key)
+    if pair is None:
+        return key
+    text = pair[1] if _language == "en" else pair[0]
+    return text.format(**kwargs) if kwargs else text
 
 
 # ---------------------------------------------------------------------------
@@ -268,18 +464,20 @@ def save_settings(settings):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"{APP_NAME} {APP_VERSION}")
-        self.geometry("900x680")
+        self.settings = load_settings()
+        set_language(self.settings.get("language", "tr"))
+        self.geometry("900x700")
         self.minsize(760, 560)
 
-        self.settings = load_settings()
         self.devices = []
         self.process = None
         self.out_queue = queue.Queue()
         self.busy = False
         self.stop_requested = False
+        self.body = None
 
         self._build_vars()
+        self._build_menu()
         self._build_ui()
         self._init_ipecmd()
         self.after(100, self._poll_output)
@@ -288,6 +486,7 @@ class App(tk.Tk):
     # -- variables ----------------------------------------------------------
     def _build_vars(self):
         s = self.settings
+        self.v_language = tk.StringVar(value=s.get("language", "tr"))
         self.v_ipecmd = tk.StringVar(value=s["ipecmd"])
         self.v_part = tk.StringVar(value=s["part"])
         self.v_tool = tk.StringVar(value=s["tool"])
@@ -302,38 +501,57 @@ class App(tk.Tk):
         self.v_keep_ee = tk.BooleanVar(value=s["preserve_eeprom"])
         self.v_vdd_first = tk.BooleanVar(value=s["vdd_first"])
         self.v_avr_if = tk.StringVar(value=s["avr_interface"])
-        self.v_status = tk.StringVar(value="Hazir")
+        self.v_status = tk.StringVar(value=t("status_ready"))
         self.v_family = tk.StringVar(value="")
         self.v_part.trace_add("write", lambda *_: self._on_part_changed())
+
+    # -- menu ---------------------------------------------------------------
+    def _build_menu(self):
+        self.title(f"{t('app_name')} {APP_VERSION}")
+        menubar = tk.Menu(self)
+        m_file = tk.Menu(menubar, tearoff=False)
+        m_file.add_command(label=t("menu_exit"), command=self._on_close)
+        menubar.add_cascade(label=t("menu_file"), menu=m_file)
+        m_lang = tk.Menu(menubar, tearoff=False)
+        for code, name in LANGUAGES:
+            m_lang.add_radiobutton(label=name, value=code, variable=self.v_language,
+                                   command=self._on_language_changed)
+        menubar.add_cascade(label=t("menu_language"), menu=m_lang)
+        m_help = tk.Menu(menubar, tearoff=False)
+        m_help.add_command(label=t("menu_about"), command=self.show_about)
+        menubar.add_cascade(label=t("menu_help"), menu=m_help)
+        self.configure(menu=menubar)
 
     # -- layout -------------------------------------------------------------
     def _build_ui(self):
         pad = {"padx": 6, "pady": 4}
-        main = ttk.Frame(self, padding=8)
+        self.body = ttk.Frame(self)
+        self.body.pack(fill="both", expand=True)
+        main = ttk.Frame(self.body, padding=8)
         main.pack(fill="both", expand=True)
         main.columnconfigure(0, weight=1)
 
         # ipecmd
-        f_ipe = ttk.LabelFrame(main, text="MPLAB IPE (ipecmd.exe)")
+        f_ipe = ttk.LabelFrame(main, text=t("frame_ipecmd"))
         f_ipe.grid(row=0, column=0, sticky="ew", **pad)
         f_ipe.columnconfigure(0, weight=1)
         ttk.Entry(f_ipe, textvariable=self.v_ipecmd).grid(row=0, column=0, sticky="ew", **pad)
-        ttk.Button(f_ipe, text="Sec...", command=self._browse_ipecmd).grid(row=0, column=1, **pad)
-        ttk.Button(f_ipe, text="Bul", command=self._autodetect_ipecmd).grid(row=0, column=2, **pad)
+        ttk.Button(f_ipe, text=t("btn_browse"), command=self._browse_ipecmd).grid(row=0, column=1, **pad)
+        ttk.Button(f_ipe, text=t("btn_find"), command=self._autodetect_ipecmd).grid(row=0, column=2, **pad)
 
         # device + tool
-        f_dev = ttk.LabelFrame(main, text="Islemci ve programlayici")
+        f_dev = ttk.LabelFrame(main, text=t("frame_device"))
         f_dev.grid(row=1, column=0, sticky="ew", **pad)
         f_dev.columnconfigure(1, weight=1)
-        ttk.Label(f_dev, text="Islemci:").grid(row=0, column=0, sticky="w", **pad)
-        self.cb_part = ttk.Combobox(f_dev, textvariable=self.v_part, height=20)
+        ttk.Label(f_dev, text=t("lbl_part")).grid(row=0, column=0, sticky="w", **pad)
+        self.cb_part = ttk.Combobox(f_dev, textvariable=self.v_part, height=20, values=self.devices)
         self.cb_part.grid(row=0, column=1, sticky="ew", **pad)
         self.cb_part.bind("<KeyRelease>", self._filter_parts)
-        self.btn_detect = ttk.Button(f_dev, text="Karttan bul", command=self.do_detect_part)
+        self.btn_detect = ttk.Button(f_dev, text=t("btn_detect"), command=self.do_detect_part)
         self.btn_detect.grid(row=0, column=2, **pad)
         ttk.Label(f_dev, textvariable=self.v_family, width=8).grid(row=0, column=3, sticky="w", **pad)
 
-        ttk.Label(f_dev, text="Programlayici:").grid(row=1, column=0, sticky="w", **pad)
+        ttk.Label(f_dev, text=t("lbl_tool")).grid(row=1, column=0, sticky="w", **pad)
         tool_values = [f"{code} - {label}" for code, label in TOOLS]
         self.cb_tool = ttk.Combobox(f_dev, values=tool_values, state="readonly", width=28)
         self.cb_tool.grid(row=1, column=1, sticky="w", **pad)
@@ -344,15 +562,15 @@ class App(tk.Tk):
             self.cb_tool.current(0)
         self.cb_tool.bind("<<ComboboxSelected>>", self._on_tool_changed)
 
-        ttk.Label(f_dev, text="Seri no (bos = ilk bulunan):").grid(row=2, column=0, sticky="w", **pad)
+        ttk.Label(f_dev, text=t("lbl_serial")).grid(row=2, column=0, sticky="w", **pad)
         ttk.Entry(f_dev, textvariable=self.v_serial, width=30).grid(row=2, column=1, sticky="w", **pad)
 
-        ttk.Label(f_dev, text="AVR/SAM arayuz:").grid(row=3, column=0, sticky="w", **pad)
+        ttk.Label(f_dev, text=t("lbl_avr_if")).grid(row=3, column=0, sticky="w", **pad)
         ttk.Combobox(f_dev, textvariable=self.v_avr_if, values=AVR_INTERFACES,
                      state="readonly", width=10).grid(row=3, column=1, sticky="w", **pad)
 
         # hex
-        f_hex = ttk.LabelFrame(main, text="Hex dosyasi")
+        f_hex = ttk.LabelFrame(main, text=t("frame_hex"))
         f_hex.grid(row=2, column=0, sticky="ew", **pad)
         f_hex.columnconfigure(0, weight=1)
         self.cb_hex = ttk.Combobox(f_hex, textvariable=self.v_hex,
@@ -360,52 +578,51 @@ class App(tk.Tk):
         self.cb_hex.grid(row=0, column=0, sticky="ew", **pad)
         self.cb_hex.bind("<<ComboboxSelected>>", lambda _e: self._part_from_hex())
         self.cb_hex.bind("<FocusOut>", lambda _e: self._part_from_hex())
-        ttk.Button(f_hex, text="Sec...", command=self._browse_hex).grid(row=0, column=1, **pad)
+        ttk.Button(f_hex, text=t("btn_browse"), command=self._browse_hex).grid(row=0, column=1, **pad)
 
         # options
-        f_opt = ttk.LabelFrame(main, text="Secenekler")
+        f_opt = ttk.LabelFrame(main, text=t("frame_options"))
         f_opt.grid(row=3, column=0, sticky="ew", **pad)
-        ttk.Checkbutton(f_opt, text="Karti programlayicidan besle", variable=self.v_power).grid(
+        ttk.Checkbutton(f_opt, text=t("opt_power"), variable=self.v_power).grid(
             row=0, column=0, sticky="w", **pad)
         f_v = ttk.Frame(f_opt)
         f_v.grid(row=0, column=1, sticky="w", **pad)
-        ttk.Label(f_v, text="Gerilim (V):").pack(side="left")
+        ttk.Label(f_v, text=t("lbl_voltage")).pack(side="left")
         ttk.Combobox(f_v, textvariable=self.v_voltage, width=5,
                      values=["5.0", "3.3", "3.0", "2.5", "1.8"]).pack(side="left", padx=4)
-        ttk.Label(f_opt, text="(Programla yazarken dogrular)").grid(
-            row=0, column=2, sticky="w", **pad)
-        ttk.Checkbutton(f_opt, text="Yazmadan once cihaz kimligini denetle",
+        ttk.Label(f_opt, text=t("note_verify")).grid(row=0, column=2, sticky="w", **pad)
+        ttk.Checkbutton(f_opt, text=t("opt_verify_id"),
                         variable=self.v_verify_id).grid(row=1, column=0, sticky="w", **pad)
-        ttk.Checkbutton(f_opt, text="Bitince reset'ten birak", variable=self.v_release).grid(
+        ttk.Checkbutton(f_opt, text=t("opt_release"), variable=self.v_release).grid(
             row=1, column=1, sticky="w", **pad)
-        ttk.Checkbutton(f_opt, text="EEPROM'u koru", variable=self.v_keep_ee).grid(
+        ttk.Checkbutton(f_opt, text=t("opt_keep_ee"), variable=self.v_keep_ee).grid(
             row=1, column=2, sticky="w", **pad)
-        ttk.Checkbutton(f_opt, text="Dusuk gerilim programlama (LVP)", variable=self.v_lvp).grid(
+        ttk.Checkbutton(f_opt, text=t("opt_lvp"), variable=self.v_lvp).grid(
             row=2, column=0, sticky="w", **pad)
-        ttk.Checkbutton(f_opt, text="Once VDD (VPP yerine)", variable=self.v_vdd_first).grid(
+        ttk.Checkbutton(f_opt, text=t("opt_vdd_first"), variable=self.v_vdd_first).grid(
             row=2, column=1, sticky="w", **pad)
 
         # actions
         f_act = ttk.Frame(main)
         f_act.grid(row=4, column=0, sticky="ew", **pad)
         self.action_buttons = []
-        for text, cmd in (("Kimlik oku", self.do_read_id),
-                          ("Programla", self.do_program),
-                          ("Dogrula", self.do_verify),
-                          ("Oku (hex'e)", self.do_read),
-                          ("Sil", self.do_erase),
-                          ("Bos mu?", self.do_blank_check),
-                          ("Hex checksum", self.do_checksum)):
-            b = ttk.Button(f_act, text=text, command=cmd)
+        for key, cmd in (("btn_read_id", self.do_read_id),
+                         ("btn_program", self.do_program),
+                         ("btn_verify", self.do_verify),
+                         ("btn_read", self.do_read),
+                         ("btn_erase", self.do_erase),
+                         ("btn_blank", self.do_blank_check),
+                         ("btn_checksum", self.do_checksum)):
+            b = ttk.Button(f_act, text=t(key), command=cmd)
             b.pack(side="left", padx=3)
             self.action_buttons.append(b)
-        self.btn_stop = ttk.Button(f_act, text="Durdur", command=self.do_stop, state="disabled")
+        self.btn_stop = ttk.Button(f_act, text=t("btn_stop"), command=self.do_stop, state="disabled")
         self.btn_stop.pack(side="right", padx=3)
-        ttk.Button(f_act, text="Gunlugu temizle",
+        ttk.Button(f_act, text=t("btn_clear_log"),
                    command=lambda: self.txt.delete("1.0", "end")).pack(side="right", padx=3)
 
         # log
-        f_log = ttk.LabelFrame(main, text="Cikti")
+        f_log = ttk.LabelFrame(main, text=t("frame_log"))
         f_log.grid(row=5, column=0, sticky="nsew", **pad)
         main.rowconfigure(5, weight=1)
         f_log.columnconfigure(0, weight=1)
@@ -420,10 +637,90 @@ class App(tk.Tk):
         self.txt.tag_configure("err", foreground="#c0141e", font=("Consolas", 9, "bold"))
 
         # status bar
-        self.progress = ttk.Progressbar(self, mode="indeterminate")
+        self.progress = ttk.Progressbar(self.body, mode="indeterminate")
         self.progress.pack(fill="x", side="bottom")
-        ttk.Label(self, textvariable=self.v_status, anchor="w", padding=(8, 2)).pack(
+        ttk.Label(self.body, textvariable=self.v_status, anchor="w", padding=(8, 2)).pack(
             fill="x", side="bottom")
+
+    def _on_language_changed(self):
+        code = self.v_language.get()
+        if code == _language:
+            return
+        if self.busy:
+            self.v_language.set(_language)
+            messagebox.showinfo(t("app_name"), t("msg_busy_language"))
+            return
+        set_language(code)
+        self.settings["language"] = code
+        # keep the log, with its colors, across the rebuild
+        log_dump = self.txt.dump("1.0", "end-1c", text=True, tag=True)
+        self.body.destroy()
+        self._build_menu()
+        self._build_ui()
+        open_tags = []
+        for kind, value, _index in log_dump:
+            if kind == "tagon":
+                open_tags.append(value)
+            elif kind == "tagoff" and value in open_tags:
+                open_tags.remove(value)
+            elif kind == "text":
+                self.txt.insert("end", value, tuple(open_tags))
+        self.txt.see("end")
+        self.v_status.set(t("status_ready"))
+        self._store_settings()
+
+    # -- about --------------------------------------------------------------
+    def show_about(self):
+        win = tk.Toplevel(self)
+        win.title(t("about_title"))
+        win.resizable(False, False)
+        win.transient(self)
+        frame = ttk.Frame(win, padding=16)
+        frame.pack(fill="both", expand=True)
+
+        ttk.Label(frame, text=t("app_name"), font=("Segoe UI", 14, "bold")).pack(anchor="w")
+        ttk.Label(frame, text=t("about_version", version=APP_VERSION, date=APP_DATE)).pack(
+            anchor="w", pady=(0, 8))
+        ttk.Label(frame, text=t("about_desc"), wraplength=440, justify="left").pack(
+            anchor="w", pady=(0, 10))
+
+        ipe = self.v_ipecmd.get().strip()
+        if ipe and os.path.isfile(ipe):
+            where = (t("about_ipecmd_local") if os.path.normcase(ipe).startswith(
+                os.path.normcase(BUNDLED_IPE_DIR)) else t("about_ipecmd_installed"))
+        else:
+            where = t("about_ipecmd_none")
+        rows = [
+            (t("about_author"), APP_AUTHOR),
+            (t("about_ipecmd"), where),
+            (t("about_devices"), str(len(self.devices))),
+            (t("about_runtime"), f"Python {platform.python_version()}, Tk {tk.TkVersion}, "
+                                 f"{platform.system()} {platform.release()}"),
+        ]
+        grid = ttk.Frame(frame)
+        grid.pack(anchor="w", fill="x")
+        for i, (label, value) in enumerate(rows):
+            ttk.Label(grid, text=label + ":").grid(row=i, column=0, sticky="nw", padx=(0, 8), pady=1)
+            ttk.Label(grid, text=value, wraplength=320, justify="left").grid(
+                row=i, column=1, sticky="w", pady=1)
+        i = len(rows)
+        ttk.Label(grid, text=t("about_project") + ":").grid(row=i, column=0, sticky="nw",
+                                                            padx=(0, 8), pady=1)
+        link = tk.Label(grid, text=PROJECT_URL, fg="#0645ad", cursor="hand2")
+        link.grid(row=i, column=1, sticky="w", pady=1)
+        link.bind("<Button-1>", lambda _e: webbrowser.open(PROJECT_URL))
+
+        ttk.Label(frame, text=t("about_license"), wraplength=440, justify="left",
+                  foreground="#555555").pack(anchor="w", pady=(10, 10))
+        btn = ttk.Button(frame, text=t("about_close"), command=win.destroy)
+        btn.pack(anchor="e")
+        btn.focus_set()
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.update_idletasks()
+        x = self.winfo_rootx() + (self.winfo_width() - win.winfo_width()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - win.winfo_height()) // 3
+        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        win.grab_set()
 
     # -- init ---------------------------------------------------------------
     def _init_ipecmd(self):
@@ -431,7 +728,7 @@ class App(tk.Tk):
         if local:
             # the portable copy always wins: the saved path belongs to one computer
             self.v_ipecmd.set(local)
-            self.log(f"Yerel ipecmd kullaniliyor (MPLAB X gerekmez): {local}")
+            self.log(t("log_local_ipecmd", path=local))
             self._load_devices()
         elif os.path.isfile(self.v_ipecmd.get()):
             self._load_devices()
@@ -443,30 +740,25 @@ class App(tk.Tk):
         candidates = find_ipecmd_candidates()
         if candidates:
             self.v_ipecmd.set(candidates[0])
-            self.log(f"ipecmd bulundu: {candidates[0]}")
+            self.log(t("log_ipecmd_found", path=candidates[0]))
             self._load_devices()
         elif not quiet:
-            messagebox.showwarning(APP_NAME, "ipecmd bulunamadi. Program klasorunde ipe\\ yok, "
-                                             "MPLAB X / IPE de kurulu degil.")
+            messagebox.showwarning(t("app_name"), t("msg_ipecmd_missing"))
         else:
-            self.log("ipecmd bulunamadi: program klasorunde ipe\\ yok, MPLAB X de kurulu degil. "
-                     "MPLAB X olan bir bilgisayarda 'python -I hazirla_ipe.py' ile ipe\\ hazirlayin.",
-                     "err")
+            self.log(t("log_ipecmd_missing"), "err")
 
     def _load_devices(self):
         self.devices = scan_devices(self.v_ipecmd.get())
         self.cb_part["values"] = self.devices
         families = {}
         for d in self.devices:
-            fam = device_family(d) or "diger"
+            fam = device_family(d) or t("family_other")
             families[fam] = families.get(fam, 0) + 1
         summary = ", ".join(f"{k} {v}" for k, v in sorted(families.items()))
-        self.log(f"Kurulu paketlerde {len(self.devices)} islemci: {summary}")
+        self.log(t("log_devices", count=len(self.devices), summary=summary))
         if not any(device_family(d) == "PIC32" for d in self.devices):
-            self.log("Not: PIC32 paketi yok. MPLAB X > Tools > Packs ile PIC32MX_DFP / "
-                     "PIC32MZ-EF_DFP ... kurun"
-                     + (", sonra 'python -I hazirla_ipe.py' ile ipe\\ yi yenileyin."
-                        if bundled_ipecmd() else "; listeye kendiliginden gelir."))
+            self.log(t("log_no_pic32")
+                     + t("log_no_pic32_local" if bundled_ipecmd() else "log_no_pic32_installed"))
 
     # -- events -------------------------------------------------------------
     def _on_part_changed(self):
@@ -486,7 +778,7 @@ class App(tk.Tk):
         self.v_tool.set(TOOLS[self.cb_tool.current()][0])
 
     def _browse_ipecmd(self):
-        path = filedialog.askopenfilename(title="ipecmd sec",
+        path = filedialog.askopenfilename(title=t("dlg_ipecmd"),
                                           filetypes=[("ipecmd", "ipecmd.exe ipecmd.jar")])
         if path:
             self.v_ipecmd.set(os.path.normpath(path))
@@ -494,8 +786,8 @@ class App(tk.Tk):
 
     def _browse_hex(self):
         start = os.path.dirname(self.v_hex.get()) if self.v_hex.get() else SCRIPT_DIR
-        path = filedialog.askopenfilename(title="Hex dosyasi sec", initialdir=start,
-                                          filetypes=[("Hex", "*.hex"), ("Tumu", "*.*")])
+        path = filedialog.askopenfilename(title=t("dlg_hex"), initialdir=start,
+                                          filetypes=[("Hex", "*.hex"), (t("dlg_all_files"), "*.*")])
         if path:
             self.v_hex.set(os.path.normpath(path))
             self._part_from_hex()
@@ -508,13 +800,13 @@ class App(tk.Tk):
         self._last_hex_scan = path
         part, source = part_from_hex(path)
         if not part:
-            self.log("Hex'in islemcisi proje dosyalarindan bulunamadi; elle secin ya da 'Karttan bul'.")
+            self.log(t("log_hex_part_unknown"))
             return
         if part.upper() != self.v_part.get().strip().upper():
             self.v_part.set(part)
-            self.log(f"Islemci hex'ten: {part}  ({source})", "ok")
+            self.log(t("log_hex_part", part=part, source=source), "ok")
         else:
-            self.log(f"Hex'in islemcisi secili islemciyle ayni: {part}")
+            self.log(t("log_hex_part_same", part=part))
 
     def _remember_part(self, part):
         recent = [p for p in self.settings.get("recent_parts", []) if p.upper() != part.upper()]
@@ -541,16 +833,15 @@ class App(tk.Tk):
         ipe = self.v_ipecmd.get().strip()
         prefix = ipecmd_command(ipe) if os.path.isfile(ipe) else None
         if not prefix:
-            messagebox.showerror(APP_NAME, "ipecmd yolu gecersiz (ipecmd.jar ise yaninda Java da olmali).")
+            messagebox.showerror(t("app_name"), t("msg_bad_ipecmd"))
             return None
         if part is None:
             part = self.v_part.get().strip()
             if not part:
-                messagebox.showerror(APP_NAME, "Islemci secin ya da 'Karttan bul'a basin.")
+                messagebox.showerror(t("app_name"), t("msg_select_part"))
                 return None
             if self.devices and part.upper() not in self.devices:
-                if not messagebox.askyesno(APP_NAME,
-                                           f"'{part}' kurulu paketlerde yok. Yine de denensin mi?"):
+                if not messagebox.askyesno(t("app_name"), t("msg_part_not_installed", part=part)):
                     return None
         args = prefix + ["-P" + part_argument(part)]
         serial = self.v_serial.get().strip()
@@ -560,10 +851,10 @@ class App(tk.Tk):
             try:
                 v = float(volt)
             except ValueError:
-                messagebox.showerror(APP_NAME, "Gerilim gecersiz.")
+                messagebox.showerror(t("app_name"), t("msg_bad_voltage"))
                 return None
             if not 1.8 <= v <= 5.5:
-                messagebox.showerror(APP_NAME, "Gerilim 1.8 - 5.5 V arasinda olmali.")
+                messagebox.showerror(t("app_name"), t("msg_voltage_range"))
                 return None
             args.append("-W" + volt)
         if self.v_lvp.get():
@@ -579,37 +870,38 @@ class App(tk.Tk):
     def _hex_path(self, must_exist=True):
         path = self.v_hex.get().strip().strip('"')
         if not path:
-            messagebox.showerror(APP_NAME, "Hex dosyasi secin.")
+            messagebox.showerror(t("app_name"), t("msg_select_hex"))
             return None
         if must_exist and not os.path.isfile(path):
-            messagebox.showerror(APP_NAME, f"Hex dosyasi yok:\n{path}")
+            messagebox.showerror(t("app_name"), t("msg_hex_missing", path=path))
             return None
         return path
 
     def _confirm(self, action, extra=""):
         part = self.v_part.get().strip()
         tool = self.cb_tool.get()
-        msg = f"{action}\n\nIslemci: {part}\nProgramlayici: {tool}"
+        msg = f"{action}\n\n{t('confirm_part')}: {part}\n{t('confirm_tool')}: {tool}"
         if self.v_power.get():
-            msg += f"\nKart beslemesi: programlayicidan {self.v_voltage.get()} V"
+            msg += "\n" + t("confirm_power_tool", volt=self.v_voltage.get())
         else:
-            msg += "\nKart beslemesi: harici"
+            msg += "\n" + t("confirm_power_ext")
         if extra:
             msg += "\n" + extra
-        return messagebox.askyesno(APP_NAME, msg + "\n\nDevam edilsin mi?", icon="warning")
+        return messagebox.askyesno(t("app_name"), msg + "\n\n" + t("confirm_continue"),
+                                   icon="warning")
 
     # -- actions ------------------------------------------------------------
     def do_read_id(self):
         args = self._base_args()
         if args:
-            self._run(args + ["-I"], "Kimlik okuma")
+            self._run(args + ["-I"], t("op_read_id"))
 
     def do_program(self):
         args = self._base_args()
         hex_path = self._hex_path()
         if not args or not hex_path:
             return
-        if not self._confirm("Kart PROGRAMLANACAK (eski icerik silinir).", f"Hex: {hex_path}"):
+        if not self._confirm(t("confirm_program"), f"Hex: {hex_path}"):
             return
         self._remember_hex(hex_path)
         # -M already programs and verifies; a separate -Y fails on code-protected parts
@@ -618,7 +910,7 @@ class App(tk.Tk):
             args.append("-OV")
         if self.v_keep_ee.get():
             args.append("-Z")
-        self._run(args, "Programlama")
+        self._run(args, t("op_program"))
 
     def do_verify(self):
         args = self._base_args()
@@ -626,37 +918,35 @@ class App(tk.Tk):
         if not args or not hex_path:
             return
         if pic18_code_protected(hex_path) and not messagebox.askyesno(
-                APP_NAME, "Bu hex'te kod korumasi (CP) acik: programlanmis kart okunamaz, "
-                          "dogrulama basarisiz cikar.\n(Programla zaten yazarken dogrular.)\n\n"
-                          "Yine de denensin mi?"):
+                t("app_name"), t("msg_verify_cp")):
             return
-        self._run(args + ["-F" + hex_path, "-Y"], "Dogrulama")
+        self._run(args + ["-F" + hex_path, "-Y"], t("op_verify"))
 
     def do_read(self):
         args = self._base_args()
         if not args:
             return
         default = time.strftime("okunan_%Y%m%d_%H%M%S.hex")
-        path = filedialog.asksaveasfilename(title="Okunan icerigi kaydet", defaultextension=".hex",
+        path = filedialog.asksaveasfilename(title=t("dlg_save_read"), defaultextension=".hex",
                                             initialfile=default, filetypes=[("Hex", "*.hex")])
         if path:
-            self._run(args + ["-GF" + os.path.normpath(path)], "Okuma")
+            self._run(args + ["-GF" + os.path.normpath(path)], t("op_read"))
 
     def do_erase(self):
         args = self._base_args()
-        if args and self._confirm("Kartin flash'i tamamen SILINECEK."):
-            self._run(args + ["-E"], "Silme")
+        if args and self._confirm(t("confirm_erase")):
+            self._run(args + ["-E"], t("op_erase"))
 
     def do_blank_check(self):
         args = self._base_args()
         if args:
-            self._run(args + ["-C"], "Bos denetimi")
+            self._run(args + ["-C"], t("op_blank"))
 
     def do_checksum(self):
         args = self._base_args()
         hex_path = self._hex_path()
         if args and hex_path:
-            self._run(args + ["-F" + hex_path, "-K"], "Hex checksum")
+            self._run(args + ["-F" + hex_path, "-K"], t("op_checksum"))
 
     def do_detect_part(self):
         """Find the processor on the board by trying candidate parts with -I."""
@@ -670,7 +960,7 @@ class App(tk.Tk):
                 if not self.devices or p.upper() in self.devices:
                     candidates.append(p)
         if not candidates:
-            messagebox.showinfo(APP_NAME, "Denenecek islemci yok. Islemciyi bir kez elle secin.")
+            messagebox.showinfo(t("app_name"), t("msg_no_candidates"))
             return
         jobs = []
         for p in candidates:
@@ -680,18 +970,19 @@ class App(tk.Tk):
             jobs.append((p, args + ["-I"]))
         self._store_settings()
         os.makedirs(WORK_DIR, exist_ok=True)
-        self.log(f"\n=== Islemci arama ({time.strftime('%H:%M:%S')}) ===", "cmd")
-        self.log("Denenecek: " + ", ".join(candidates) + f"  (her biri ~18 sn)", "cmd")
-        self._set_busy(True, "Islemci araniyor...")
-        threading.Thread(target=self._detect_worker, args=(jobs,), daemon=True).start()
+        title = t("op_detect")
+        self.log(f"\n=== {title} ({time.strftime('%H:%M:%S')}) ===", "cmd")
+        self.log(t("log_detect_list", parts=", ".join(candidates)), "cmd")
+        self._set_busy(True, t("status_detecting"))
+        threading.Thread(target=self._detect_worker, args=(jobs, title), daemon=True).start()
 
-    def _detect_worker(self, jobs):
+    def _detect_worker(self, jobs, title):
         start = time.time()
         found = None
         for part, args in jobs:
             if self.stop_requested:
                 break
-            self.out_queue.put(("line", f"--- {part} deneniyor ---"))
+            self.out_queue.put(("line", t("log_trying", part=part)))
             code, lines = self._exec(args, echo=False)
             text = "\n".join(lines)
             if re.search(r"Target device \S+ found", text, re.I):
@@ -702,22 +993,20 @@ class App(tk.Tk):
                 break
             if "programmer not found" in text.lower():
                 self.out_queue.put(("line", "Programmer not found."))
-                code = 9
-                self.out_queue.put(("done", ("Islemci arama", code, time.time() - start)))
+                self.out_queue.put(("done", (title, 9, time.time() - start)))
                 return
-            self.out_queue.put(("line", f"{part} degil."))
+            self.out_queue.put(("line", t("log_not_part", part=part)))
         if found:
             self.out_queue.put(("detected", found))
         else:
-            self.out_queue.put(("line", "Bilinen islemcilerden hicbiri degil: islemciyi elle secin "
-                                        "(bir kez bulunan sonra listeye eklenir)."))
-        self.out_queue.put(("done", ("Islemci arama", 0 if found else 1, time.time() - start)))
+            self.out_queue.put(("line", t("log_none_matched")))
+        self.out_queue.put(("done", (title, 0 if found else 1, time.time() - start)))
 
     def do_stop(self):
         self.stop_requested = True
         if self.process and self.process.poll() is None:
             self.process.kill()
-            self.log("Islem durduruldu.", "err")
+            self.log(t("log_stopped"), "err")
 
     # -- process handling ---------------------------------------------------
     def _set_busy(self, busy, status=None):
@@ -743,7 +1032,7 @@ class App(tk.Tk):
         shown = " ".join(f'"{a}"' if " " in a else a for a in args)
         self.log(f"\n=== {title} ({time.strftime('%H:%M:%S')}) ===", "cmd")
         self.log(shown, "cmd")
-        self._set_busy(True, f"{title} suruyor...")
+        self._set_busy(True, t("status_running", title=title))
         threading.Thread(target=self._worker, args=(args, title), daemon=True).start()
 
     def _exec(self, args, echo=True):
@@ -764,7 +1053,7 @@ class App(tk.Tk):
                         self.out_queue.put(("line", line))
             code = self.process.wait()
         except OSError as exc:
-            self.out_queue.put(("line", f"Calistirilamadi: {exc}"))
+            self.out_queue.put(("line", t("log_cannot_run", error=exc)))
             code = -1
         return code, lines
 
@@ -790,24 +1079,23 @@ class App(tk.Tk):
                         tag = "err"
                     self.log(data, tag)
                     if "invalid device id" in low and "(0x0)" in low:
-                        self.log("Kart yanit vermiyor: PICkit-kart baglantisini (pin 1 MCLR), "
-                                 "beslemeyi ve secili islemciyi denetleyin.", "err")
+                        self.log(t("log_no_response"), "err")
                 elif kind == "seen":
                     self._remember_part(data)
                 elif kind == "detected":
                     self.v_part.set(data)
                     self._remember_part(data)
-                    self.log(f"Karttaki islemci: {data}", "ok")
+                    self.log(t("log_detected", part=data), "ok")
                 else:
                     title, code, secs = data
                     if code == 0:
-                        self.log(f"{title} TAMAM ({secs:.1f} sn)", "ok")
-                        self._set_busy(False, f"{title} tamam")
+                        self.log(t("log_done", title=title, secs=secs), "ok")
+                        self._set_busy(False, t("status_done", title=title))
                     else:
-                        self.log(f"{title} BASARISIZ, cikis kodu {code} ({secs:.1f} sn)", "err")
+                        self.log(t("log_failed", title=title, code=code, secs=secs), "err")
                         if code in EXIT_HINTS:
-                            self.log(EXIT_HINTS[code], "err")
-                        self._set_busy(False, f"{title} basarisiz (kod {code})")
+                            self.log(t(EXIT_HINTS[code]), "err")
+                        self._set_busy(False, t("status_failed", title=title, code=code))
                     self.process = None
         except queue.Empty:
             pass
@@ -816,6 +1104,7 @@ class App(tk.Tk):
     # -- settings -----------------------------------------------------------
     def _store_settings(self):
         s = self.settings
+        s["language"] = _language
         s["ipecmd"] = self.v_ipecmd.get().strip()
         s["part"] = self.v_part.get().strip()
         s["tool"] = self.v_tool.get()
@@ -833,7 +1122,7 @@ class App(tk.Tk):
         save_settings(s)
 
     def _on_close(self):
-        if self.busy and not messagebox.askyesno(APP_NAME, "Islem suruyor. Yine de cikilsin mi?"):
+        if self.busy and not messagebox.askyesno(t("app_name"), t("msg_busy_exit")):
             return
         self.do_stop()
         self._store_settings()

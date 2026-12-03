@@ -1,6 +1,6 @@
 # PICkit4 Programlayıcı
 
-Son güncelleme: 03.12.2026 · Sürüm 1.0.3
+Son güncelleme: 03.12.2026 · Sürüm 1.0.4
 
 Microchip **PICkit 4** (ve PICkit 3, Snap, ICD 3/4, PKOB4, REAL ICE) için Python / Tkinter ile yazılmış masaüstü programlama arayüzü. Arka uç MPLAB IPE komut satırı (`ipecmd`). Bu nedenle pk2cmd'nin desteklemediği PICkit4 ve bütün aileler kullanılabilir: PIC10/12/16/18, PIC24, dsPIC, **PIC32**, AVR, SAM. Tek koşul, ailenin cihaz paketinin (DFP) bulunması.
 
@@ -56,6 +56,11 @@ python -I pickit4_programlayici.py
 
 Programla ve Sil, işlemciyi, programlayıcıyı ve beslemeyi gösteren bir onay penceresi açar. Her komutun tam `ipecmd` satırı günlüğe yazılır.
 
+**Menüler:**
+- **Dosya → Çıkış**
+- **Dil → Türkçe / English:** bütün ekran metinleri, onay pencereleri ve günlük mesajları seçilen dile geçer; ipecmd'nin kendi çıktısı İngilizce kalır. Seçim `ayarlar.json`'a kaydedilir, varsayılan Türkçe. İşlem sürerken dil değiştirilemez.
+- **Yardım → Hakkında:** sürüm, geliştiren, kullanılan ipecmd (yerel kopya / kurulu MPLAB X), işlemci sayısı, Python / Tk sürümü, proje bağlantısı ve Microchip lisans notu.
+
 ## Notlar
 
 - `ipecmd` Java tabanlıdır: her işlem 10–20 sn sürer. Türkçe yerel ayarda `-W3.3` gerilimini okuyamayıp varsayılana (3.00 V) düştüğü için araç onu İngilizce yerel ayarla başlatır.
@@ -63,12 +68,13 @@ Programla ve Sil, işlemciyi, programlayıcıyı ve beslemeyi gösteren bir onay
 - İlk bağlantıda ipecmd PICkit4'ün yazılımını kendiliğinden günceller.
 - MPLAB X ya da IPE açıkken PICkit'i tutar; "Programlayıcı bulunamadı (kod 9)" görülürse onları kapatın.
 - Ayarlar `ayarlar.json`'da tutulur (git dışı).
-- Kod tanımlayıcıları ve yorumlar İngilizce, ekran metinleri Türkçe.
+- Kod tanımlayıcıları ve yorumlar İngilizce. Ekran metinleri `TEXTS` tablosunda Türkçe ve İngilizce; yeni metin eklenirken iki dil birlikte yazılır.
 
 ## Tarihçe
 
 | Sürüm | Tarih | Değişiklik |
 |---|---|---|
+| 1.0.4 | 03.12.2026 | Türkçe / İngilizce dil seçeneği (Dil menüsü, bütün ekran metinleri ve mesajlar; Türkçe metinler artık Türkçe harflerle). Yardım → Hakkında penceresi. Dosya → Çıkış. İki dil ve Hakkında penceresi ekranda denendi; kart işlemleri değişmedi. |
 | 1.0.3 | 03.12.2026 | Taşınabilir ipecmd: `hazirla_ipe.py` → `ipe\` (Java + IPE + paketler + sürücü, 1.1 GB); program önce `ipe\`'yi kullanır ve Java'yı doğrudan çalıştırır. `Surucu_Kur.bat`. "Invalid Device ID (0x0)" için Türkçe ipucu. Yerel kopyayla kartta kimlik okundu: PIC18 kartı, PICkit'ten 3.00 V, "Target device PIC18F65K40 found", Revision 0xa0040000, DFP 1.5.114 `ipe\packs`'ten. Yerel kopyayla kod korumalı bir hex yazıldı (`-M -OV`, 3.00 V): "Programming/Verify complete", "Program Succeeded", ardından kimlik yeniden okundu. |
 | 1.0.2 | 03.12.2026 | Varsayılan besleme: PICkit'ten 3.0 V. İşlemci otomatik: hex seçilince proje dosyalarından, "Karttan bul" ile bilinen işlemcileri deneyerek (kartta denendi: 6310 değil → 65K40 bulundu, 35.8 sn). |
 | 1.0.1 | 03.12.2026 | PICkit4 ile kartta denendi: bir PIC18F65K40 kartı (PICkit'ten 3.3 V) yazıldı, kullanıcı kimliği okundu. ipecmd İngilizce yerel ayarla çalıştırılıyor (3.3 V isteği 3.00 yerine 3.25 V veriyor). Programla artık ayrı `-Y` göndermiyor; Doğrula kod korumalı hex'te uyarıyor; kod 7 açıklaması. |
