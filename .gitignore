@@ -1,6 +1,8 @@
+settings.json
 ayarlar.json
-# portable ipecmd copy (hazirla_ipe.py): ~1 GB, Microchip license, not in git
+# portable ipecmd copy (prepare_ipe.py): ~1 GB, Microchip license, not in git
 ipe/
 __pycache__/
 *.pyc
+read_*.hex
 okunan_*.hex

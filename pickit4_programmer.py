@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PICkit4 Programlayici - Tkinter front end for Microchip MPLAB IPE ipecmd.
+"""PICkit4 Programmer - Tkinter front end for Microchip MPLAB IPE ipecmd.
 
 Drives PICkit4 (and the other tools ipecmd knows: PICkit3, SNAP, ICD4, PKOB4 ...)
 for every device family that has an installed device pack (PIC10/12/16/18,
@@ -24,14 +24,16 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 APP_DATE = "03.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
-PROJECT_URL = "https://github.com/bemelab/pickit4-programlayici"
+PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
-# Portable ipecmd copy made by hazirla_ipe.py; used first when present
+SETTINGS_FILE = os.path.join(SCRIPT_DIR, "settings.json")
+# settings file of versions up to 1.0.4; read once when settings.json is missing
+OLD_SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
+# Portable ipecmd copy made by prepare_ipe.py; used first when present
 BUNDLED_IPE_DIR = os.path.join(SCRIPT_DIR, "ipe")
 WORK_DIR = os.path.join(tempfile.gettempdir(), "pickit4_programlayici")
 
@@ -103,9 +105,9 @@ TEXTS = {
                            "and MPLAB X / IPE is not installed."),
     "log_ipecmd_missing": ("ipecmd bulunamad\u0131: program klas\u00f6r\u00fcnde ipe\\ yok, MPLAB X de "
                            "kurulu de\u011fil. MPLAB X olan bir bilgisayarda "
-                           "'python -I hazirla_ipe.py' ile ipe\\ haz\u0131rlay\u0131n.",
+                           "'python -I prepare_ipe.py' ile ipe\\ haz\u0131rlay\u0131n.",
                            "ipecmd not found: there is no ipe\\ in the program folder and MPLAB X "
-                           "is not installed. Build ipe\\ with 'python -I hazirla_ipe.py' on a "
+                           "is not installed. Build ipe\\ with 'python -I prepare_ipe.py' on a "
                            "computer that has MPLAB X."),
     "log_devices": ("Kurulu paketlerde {count} i\u015flemci: {summary}",
                     "{count} devices in the installed packs: {summary}"),
@@ -114,8 +116,8 @@ TEXTS = {
                      "PIC32MZ-EF_DFP ... kurun",
                      "Note: no PIC32 pack. Install PIC32MX_DFP / PIC32MZ-EF_DFP ... with "
                      "MPLAB X > Tools > Packs"),
-    "log_no_pic32_local": (", sonra 'python -I hazirla_ipe.py' ile ipe\\ yi yenileyin.",
-                           ", then rebuild ipe\\ with 'python -I hazirla_ipe.py'."),
+    "log_no_pic32_local": (", sonra 'python -I prepare_ipe.py' ile ipe\\ yi yenileyin.",
+                           ", then rebuild ipe\\ with 'python -I prepare_ipe.py'."),
     "log_no_pic32_installed": ("; listeye kendili\u011finden gelir.",
                                "; they appear in the list by themselves."),
     "dlg_ipecmd": ("ipecmd se\u00e7", "Select ipecmd"),
@@ -207,10 +209,10 @@ TEXTS = {
     "about_runtime": ("\u00c7al\u0131\u015fma ortam\u0131", "Runtime"),
     "about_project": ("Proje", "Project"),
     "about_license": ("MPLAB IPE, Java ve cihaz paketleri Microchip Technology Inc.'e aittir; "
-                      "depoda bulunmaz, hazirla_ipe.py ile kurulu MPLAB X'ten kopyalan\u0131r.",
+                      "depoda bulunmaz, prepare_ipe.py ile kurulu MPLAB X'ten kopyalan\u0131r.",
                       "MPLAB IPE, Java and the device packs belong to Microchip Technology Inc.; "
                       "they are not in the repository and are copied from an installed "
-                      "MPLAB X by hazirla_ipe.py."),
+                      "MPLAB X by prepare_ipe.py."),
     "about_close": ("Kapat", "Close"),
 }
 
@@ -236,7 +238,7 @@ JAVA_LOCALE_OPTIONS = "-Duser.language=en -Duser.country=US"
 AVR_INTERFACES = ["", "UPDI", "ISP", "JTAG", "SWD", "PDI", "TPI"]
 
 DEFAULT_SETTINGS = {
-    "language": "tr",
+    "language": "en",
     "ipecmd": "",
     "part": "",
     "tool": "PK4",
@@ -252,18 +254,18 @@ DEFAULT_SETTINGS = {
     "preserve_eeprom": False,
     "vdd_first": False,
     "avr_interface": "",
-    # Parts tried by "Bul" (board auto detection), after the recently found ones.
+    # Parts tried by "Detect on board", after the recently found ones.
     # Default list of devices tried by board detection.
     "known_parts": ["PIC18F65K40", "PIC18F6310"],
     "recent_parts": [],
 }
 
-_language = "tr"
+_language = "en"
 
 
 def set_language(code):
     global _language
-    _language = code if code in dict(LANGUAGES) else "tr"
+    _language = code if code in dict(LANGUAGES) else "en"
 
 
 def t(key, **kwargs):
@@ -286,7 +288,7 @@ def _version_key(path):
 
 
 def bundled_ipecmd():
-    """ipecmd.jar of the portable copy in .\\ipe (made by hazirla_ipe.py), or None."""
+    """ipecmd.jar of the portable copy in .\\ipe (made by prepare_ipe.py), or None."""
     jar = os.path.join(BUNDLED_IPE_DIR, "mplab_platform", "mplab_ipe", "ipecmd.jar")
     return jar if os.path.isfile(jar) and java_for(jar) else None
 
@@ -441,9 +443,17 @@ def part_from_hex(hex_path, max_up=6):
 
 def load_settings():
     settings = dict(DEFAULT_SETTINGS)
+    path = SETTINGS_FILE
+    migrated = not os.path.isfile(path) and os.path.isfile(OLD_SETTINGS_FILE)
+    if migrated:
+        path = OLD_SETTINGS_FILE
     try:
-        with open(SETTINGS_FILE, "r", encoding="utf-8") as fh:
-            settings.update(json.load(fh))
+        with open(path, "r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        if migrated:
+            # versions up to 1.0.4 were Turkish only
+            loaded.setdefault("language", "tr")
+        settings.update(loaded)
     except (OSError, ValueError):
         pass
     return settings
@@ -465,7 +475,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.settings = load_settings()
-        set_language(self.settings.get("language", "tr"))
+        set_language(self.settings.get("language", "en"))
         self.geometry("900x700")
         self.minsize(760, 560)
 
@@ -486,7 +496,7 @@ class App(tk.Tk):
     # -- variables ----------------------------------------------------------
     def _build_vars(self):
         s = self.settings
-        self.v_language = tk.StringVar(value=s.get("language", "tr"))
+        self.v_language = tk.StringVar(value=s.get("language", "en"))
         self.v_ipecmd = tk.StringVar(value=s["ipecmd"])
         self.v_part = tk.StringVar(value=s["part"])
         self.v_tool = tk.StringVar(value=s["tool"])
@@ -926,7 +936,7 @@ class App(tk.Tk):
         args = self._base_args()
         if not args:
             return
-        default = time.strftime("okunan_%Y%m%d_%H%M%S.hex")
+        default = time.strftime("read_%Y%m%d_%H%M%S.hex")
         path = filedialog.asksaveasfilename(title=t("dlg_save_read"), defaultextension=".hex",
                                             initialfile=default, filetypes=[("Hex", "*.hex")])
         if path:
