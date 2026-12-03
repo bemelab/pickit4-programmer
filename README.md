@@ -33,7 +33,7 @@ Yeni bilgisayarda:
 2. PICkit4'ü Windows tanımazsa (Aygıt Yöneticisi'nde "Microchip WinUSB Device" yoksa) **`Surucu_Kur.bat`** çalıştırılır; yönetici izni ister. Ardından PICkit4 çıkarılıp yeniden takılır.
 3. `PICkit4.bat` ile açılır. Günlükte "Yerel ipecmd kullaniliyor" yazmalı.
 
-ipecmd paket klasörünü kendi yerinden hesaplar (`ipe\mplab_platform\mplab_ipe\ipecmd.jar` → `ipe\packs`). Bu bilgisayarda doğrulandı: yalnız `ipe\packs`'teki bir paketin sürümü değiştirilince "DFP Version Used" o sürümü gösterdi. MPLAB X'i hiç görmemiş bir bilgisayarda henüz denenmedi.
+ipecmd paket klasörünü kendi yerinden hesaplar (`ipe\mplab_platform\mplab_ipe\ipecmd.jar` → `ipe\packs`). Bu bilgisayarda doğrulandı: yalnız `ipe\packs`'teki bir paketin sürümü değiştirilince "DFP Version Used" o sürümü gösterdi; yerel kopyayla kartın kimliği de okundu (03.12.2026, PIC18F65K40). MPLAB X'i hiç görmemiş bir bilgisayarda henüz denenmedi.
 
 ## Çalıştırma
 
@@ -69,7 +69,7 @@ Programla ve Sil, işlemciyi, programlayıcıyı ve beslemeyi gösteren bir onay
 
 | Sürüm | Tarih | Değişiklik |
 |---|---|---|
-| 1.0.3 | 03.12.2026 | Taşınabilir ipecmd: `hazirla_ipe.py` → `ipe\` (Java + IPE + paketler + sürücü, 1.1 GB); program önce `ipe\`'yi kullanır ve Java'yı doğrudan çalıştırır. `Surucu_Kur.bat`. "Invalid Device ID (0x0)" için Türkçe ipucu. Yerel kopya PICkit4'e bağlandı ve karta 3.00 V verdi; kart o sırada yanıt vermediği için (kurulu MPLAB X ile de 0x0) yerel kopyayla kart okuma / yazma henüz denenmedi. |
+| 1.0.3 | 03.12.2026 | Taşınabilir ipecmd: `hazirla_ipe.py` → `ipe\` (Java + IPE + paketler + sürücü, 1.1 GB); program önce `ipe\`'yi kullanır ve Java'yı doğrudan çalıştırır. `Surucu_Kur.bat`. "Invalid Device ID (0x0)" için Türkçe ipucu. Yerel kopyayla kartta kimlik okundu: PIC18 kartı, PICkit'ten 3.00 V, "Target device PIC18F65K40 found", Revision 0xa0040000, DFP 1.5.114 `ipe\packs`'ten. Yerel kopyayla yazma henüz denenmedi. |
 | 1.0.2 | 03.12.2026 | Varsayılan besleme: PICkit'ten 3.0 V. İşlemci otomatik: hex seçilince proje dosyalarından, "Karttan bul" ile bilinen işlemcileri deneyerek (kartta denendi: 6310 değil → 65K40 bulundu, 35.8 sn). |
 | 1.0.1 | 03.12.2026 | PICkit4 ile kartta denendi: bir PIC18F65K40 kartı (PICkit'ten 3.3 V) yazıldı, kullanıcı kimliği okundu. ipecmd İngilizce yerel ayarla çalıştırılıyor (3.3 V isteği 3.00 yerine 3.25 V veriyor). Programla artık ayrı `-Y` göndermiyor; Doğrula kod korumalı hex'te uyarıyor; kod 7 açıklaması. |
 | 1.0.0 | 03.12.2026 | İlk sürüm: ipecmd arka ucu, işlemci listesi kurulu paketlerden, programla / doğrula / oku / sil / boş denetimi / checksum. Kartsız denendi (kod 9 doğru yorumlanıyor). |
