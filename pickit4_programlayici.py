@@ -22,10 +22,12 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "PICkit4 Programlayici"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
+# Portable ipecmd copy made by hazirla_ipe.py; used first when present
+BUNDLED_IPE_DIR = os.path.join(SCRIPT_DIR, "ipe")
 WORK_DIR = os.path.join(tempfile.gettempdir(), "pickit4_programlayici")
 
 # Short tool names accepted by ipecmd -TP<name>
@@ -87,8 +89,31 @@ def _version_key(path):
     return (int(match.group(1)), int(match.group(2))) if match else (0, 0)
 
 
+def bundled_ipecmd():
+    """ipecmd.jar of the portable copy in .\\ipe (made by hazirla_ipe.py), or None."""
+    jar = os.path.join(BUNDLED_IPE_DIR, "mplab_platform", "mplab_ipe", "ipecmd.jar")
+    return jar if os.path.isfile(jar) and java_for(jar) else None
+
+
+def java_for(jar_path):
+    """java.exe of the MPLAB X tree a given ipecmd.jar belongs to, or None."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(jar_path)))
+    found = sorted(glob.glob(os.path.join(root, "sys", "java", "*", "bin", "java.exe")))
+    return found[-1] if found else None
+
+
+def ipecmd_command(path):
+    """Command prefix that runs ipecmd: the exe itself, or java -jar for ipecmd.jar."""
+    if path.lower().endswith(".jar"):
+        java = java_for(path)
+        if not java:
+            return None
+        return [java, "-jar", path]
+    return [path]
+
+
 def find_ipecmd_candidates():
-    """Return every ipecmd.exe found under the standard install folders, newest first."""
+    """Portable copy first, then every installed ipecmd.exe, newest first."""
     roots = [os.environ.get("ProgramFiles", r"C:\Program Files"),
              os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")]
     found = []
@@ -96,7 +121,9 @@ def find_ipecmd_candidates():
         pattern = os.path.join(root, "Microchip", "MPLABX", "v*", "mplab_platform",
                                "mplab_ipe", "ipecmd.exe")
         found.extend(glob.glob(pattern))
-    return sorted(set(found), key=_version_key, reverse=True)
+    found = sorted(set(found), key=_version_key, reverse=True)
+    local = bundled_ipecmd()
+    return ([local] if local else []) + found
 
 
 def pack_dirs_for(ipecmd_path):
@@ -400,7 +427,13 @@ class App(tk.Tk):
 
     # -- init ---------------------------------------------------------------
     def _init_ipecmd(self):
-        if os.path.isfile(self.v_ipecmd.get()):
+        local = bundled_ipecmd()
+        if local:
+            # the portable copy always wins: the saved path belongs to one computer
+            self.v_ipecmd.set(local)
+            self.log(f"Yerel ipecmd kullaniliyor (MPLAB X gerekmez): {local}")
+            self._load_devices()
+        elif os.path.isfile(self.v_ipecmd.get()):
             self._load_devices()
         else:
             self._autodetect_ipecmd(quiet=True)
@@ -413,9 +446,12 @@ class App(tk.Tk):
             self.log(f"ipecmd bulundu: {candidates[0]}")
             self._load_devices()
         elif not quiet:
-            messagebox.showwarning(APP_NAME, "ipecmd.exe bulunamadi. MPLAB X / IPE kurulu olmali.")
+            messagebox.showwarning(APP_NAME, "ipecmd bulunamadi. Program klasorunde ipe\\ yok, "
+                                             "MPLAB X / IPE de kurulu degil.")
         else:
-            self.log("ipecmd.exe bulunamadi. MPLAB X / IPE kurun ya da 'Sec...' ile gosterin.", "err")
+            self.log("ipecmd bulunamadi: program klasorunde ipe\\ yok, MPLAB X de kurulu degil. "
+                     "MPLAB X olan bir bilgisayarda 'python -I hazirla_ipe.py' ile ipe\\ hazirlayin.",
+                     "err")
 
     def _load_devices(self):
         self.devices = scan_devices(self.v_ipecmd.get())
@@ -427,8 +463,10 @@ class App(tk.Tk):
         summary = ", ".join(f"{k} {v}" for k, v in sorted(families.items()))
         self.log(f"Kurulu paketlerde {len(self.devices)} islemci: {summary}")
         if not any(device_family(d) == "PIC32" for d in self.devices):
-            self.log("Not: PIC32 paketi kurulu degil. MPLAB X > Tools > Packs ile "
-                     "PIC32MX_DFP / PIC32MZ-EF_DFP ... kurulunca listeye gelir.")
+            self.log("Not: PIC32 paketi yok. MPLAB X > Tools > Packs ile PIC32MX_DFP / "
+                     "PIC32MZ-EF_DFP ... kurun"
+                     + (", sonra 'python -I hazirla_ipe.py' ile ipe\\ yi yenileyin."
+                        if bundled_ipecmd() else "; listeye kendiliginden gelir."))
 
     # -- events -------------------------------------------------------------
     def _on_part_changed(self):
@@ -448,8 +486,8 @@ class App(tk.Tk):
         self.v_tool.set(TOOLS[self.cb_tool.current()][0])
 
     def _browse_ipecmd(self):
-        path = filedialog.askopenfilename(title="ipecmd.exe sec",
-                                          filetypes=[("ipecmd", "ipecmd.exe"), ("Exe", "*.exe")])
+        path = filedialog.askopenfilename(title="ipecmd sec",
+                                          filetypes=[("ipecmd", "ipecmd.exe ipecmd.jar")])
         if path:
             self.v_ipecmd.set(os.path.normpath(path))
             self._load_devices()
@@ -501,8 +539,9 @@ class App(tk.Tk):
         With part given (board auto detection) the part checks are skipped.
         """
         ipe = self.v_ipecmd.get().strip()
-        if not os.path.isfile(ipe):
-            messagebox.showerror(APP_NAME, "ipecmd.exe yolu gecersiz.")
+        prefix = ipecmd_command(ipe) if os.path.isfile(ipe) else None
+        if not prefix:
+            messagebox.showerror(APP_NAME, "ipecmd yolu gecersiz (ipecmd.jar ise yaninda Java da olmali).")
             return None
         if part is None:
             part = self.v_part.get().strip()
@@ -513,7 +552,7 @@ class App(tk.Tk):
                 if not messagebox.askyesno(APP_NAME,
                                            f"'{part}' kurulu paketlerde yok. Yine de denensin mi?"):
                     return None
-        args = [ipe, "-P" + part_argument(part)]
+        args = prefix + ["-P" + part_argument(part)]
         serial = self.v_serial.get().strip()
         args.append("-TS" + serial if serial else "-TP" + self.v_tool.get())
         if self.v_power.get():
@@ -750,6 +789,9 @@ class App(tk.Tk):
                     elif "error" in low or "failed" in low or "fail" in low:
                         tag = "err"
                     self.log(data, tag)
+                    if "invalid device id" in low and "(0x0)" in low:
+                        self.log("Kart yanit vermiyor: PICkit-kart baglantisini (pin 1 MCLR), "
+                                 "beslemeyi ve secili islemciyi denetleyin.", "err")
                 elif kind == "seen":
                     self._remember_part(data)
                 elif kind == "detected":

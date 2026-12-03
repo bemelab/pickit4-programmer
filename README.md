@@ -1,15 +1,39 @@
 # PICkit4 Programlayıcı
 
-Son güncelleme: 03.12.2026 · Sürüm 1.0.2
+Son güncelleme: 03.12.2026 · Sürüm 1.0.3
 
-Microchip **PICkit 4** (ve PICkit 3, Snap, ICD 3/4, PKOB4, REAL ICE) için Python / Tkinter ile yazılmış masaüstü programlama arayüzü. Arka uç MPLAB X ile gelen `ipecmd.exe` (MPLAB IPE komut satırı). Bu nedenle pk2cmd'nin desteklemediği PICkit4 ve bütün aileler kullanılabilir: PIC10/12/16/18, PIC24, dsPIC, **PIC32**, AVR, SAM. Tek koşul, ailenin cihaz paketinin (DFP) kurulu olması.
+Microchip **PICkit 4** (ve PICkit 3, Snap, ICD 3/4, PKOB4, REAL ICE) için Python / Tkinter ile yazılmış masaüstü programlama arayüzü. Arka uç MPLAB IPE komut satırı (`ipecmd`). Bu nedenle pk2cmd'nin desteklemediği PICkit4 ve bütün aileler kullanılabilir: PIC10/12/16/18, PIC24, dsPIC, **PIC32**, AVR, SAM. Tek koşul, ailenin cihaz paketinin (DFP) bulunması.
 
 ## Gereken
 
-- Windows, Python 3.10+ (Tkinter dahil)
-- MPLAB X IDE / IPE (bu bilgisayarda v6.00): `ipecmd.exe` kendiliğinden bulunur
-- Programlanacak ailenin cihaz paketi. Kurulu olanlar açılışta günlükte sayılır.
-  **PIC32, PIC24 ve dsPIC paketleri şu an kurulu değil:** MPLAB X → *Tools → Packs* ile `PIC32MX_DFP`, `PIC32MZ-EF_DFP`, `PIC24F-GA-GB_DFP`, `dsPIC33E-GM-GP-MC-MU_DFP` … kurun; araç `~\.mchp_packs` klasörünü de tarar.
+- Windows 64 bit, Python 3.10+ (Tkinter dahil)
+- `ipecmd`: program klasöründeki **`ipe\`** (taşınabilir kopya, MPLAB X gerekmez) ya da kurulu MPLAB X / IPE. `ipe\` varsa her zaman o kullanılır.
+- Programlanacak ailenin cihaz paketi. Bulunanlar açılışta günlükte sayılır.
+  **PIC32, PIC24 ve dsPIC paketleri şu an yok:** MPLAB X → *Tools → Packs* ile `PIC32MX_DFP`, `PIC32MZ-EF_DFP`, `PIC24F-GA-GB_DFP`, `dsPIC33E-GM-GP-MC-MU_DFP` … kurun, sonra `ipe\`'yi yeniden hazırlayın.
+
+## Taşınabilir kopya (MPLAB X'siz bilgisayar)
+
+`ipe\` git'te yok (~1.1 GB, Microchip lisansı). MPLAB X kurulu bir bilgisayarda bir kez hazırlanır:
+
+```powershell
+python -I hazirla_ipe.py
+```
+
+Betik kurulu MPLAB X'ten yalnız gerekenleri kopyalar:
+- IPE ve kullandığı MPLAB kütüphaneleri
+- MPLAB X'in Java'sı
+- PICkit4 araç paketi (`--tum-araclar` ile Snap / ICD4 / PKOB4 de)
+- Bütün cihaz paketleri, derleyici klasörleri (`xc8`, `xc16` …) çıkarılmış olarak
+- Microchip WinUSB sürücüsü
+
+Sonra program klasörünün tamamı (`ipe\` dahil) USB belleğe ya da NAS'a kopyalanıp başka bilgisayara konur.
+
+Yeni bilgisayarda:
+1. Python 3.10+ kurulu olmalı.
+2. PICkit4'ü Windows tanımazsa (Aygıt Yöneticisi'nde "Microchip WinUSB Device" yoksa) **`Surucu_Kur.bat`** çalıştırılır; yönetici izni ister. Ardından PICkit4 çıkarılıp yeniden takılır.
+3. `PICkit4.bat` ile açılır. Günlükte "Yerel ipecmd kullaniliyor" yazmalı.
+
+ipecmd paket klasörünü kendi yerinden hesaplar (`ipe\mplab_platform\mplab_ipe\ipecmd.jar` → `ipe\packs`). Bu bilgisayarda doğrulandı: yalnız `ipe\packs`'teki bir paketin sürümü değiştirilince "DFP Version Used" o sürümü gösterdi. MPLAB X'i hiç görmemiş bir bilgisayarda henüz denenmedi.
 
 ## Çalıştırma
 
@@ -45,6 +69,7 @@ Programla ve Sil, işlemciyi, programlayıcıyı ve beslemeyi gösteren bir onay
 
 | Sürüm | Tarih | Değişiklik |
 |---|---|---|
+| 1.0.3 | 03.12.2026 | Taşınabilir ipecmd: `hazirla_ipe.py` → `ipe\` (Java + IPE + paketler + sürücü, 1.1 GB); program önce `ipe\`'yi kullanır ve Java'yı doğrudan çalıştırır. `Surucu_Kur.bat`. "Invalid Device ID (0x0)" için Türkçe ipucu. Yerel kopya PICkit4'e bağlandı ve karta 3.00 V verdi; kart o sırada yanıt vermediği için (kurulu MPLAB X ile de 0x0) yerel kopyayla kart okuma / yazma henüz denenmedi. |
 | 1.0.2 | 03.12.2026 | Varsayılan besleme: PICkit'ten 3.0 V. İşlemci otomatik: hex seçilince proje dosyalarından, "Karttan bul" ile bilinen işlemcileri deneyerek (kartta denendi: 6310 değil → 65K40 bulundu, 35.8 sn). |
 | 1.0.1 | 03.12.2026 | PICkit4 ile kartta denendi: bir PIC18F65K40 kartı (PICkit'ten 3.3 V) yazıldı, kullanıcı kimliği okundu. ipecmd İngilizce yerel ayarla çalıştırılıyor (3.3 V isteği 3.00 yerine 3.25 V veriyor). Programla artık ayrı `-Y` göndermiyor; Doğrula kod korumalı hex'te uyarıyor; kod 7 açıklaması. |
 | 1.0.0 | 03.12.2026 | İlk sürüm: ipecmd arka ucu, işlemci listesi kurulu paketlerden, programla / doğrula / oku / sil / boş denetimi / checksum. Kartsız denendi (kod 9 doğru yorumlanıyor). |
