@@ -22,7 +22,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "PICkit4 Programlayici"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
@@ -61,8 +61,8 @@ DEFAULT_SETTINGS = {
     "serial": "",
     "hex": "",
     "recent_hex": [],
-    "power_target": False,
-    "voltage": "5.0",
+    "power_target": True,
+    "voltage": "3.0",
     "verify_after_program": True,
     "verify_id": True,
     "release_reset": True,
@@ -70,6 +70,10 @@ DEFAULT_SETTINGS = {
     "preserve_eeprom": False,
     "vdd_first": False,
     "avr_interface": "",
+    # Parts tried by "Bul" (board auto detection), after the recently found ones.
+    # Default list of devices tried by board detection.
+    "known_parts": ["PIC18F65K40", "PIC18F6310"],
+    "recent_parts": [],
 }
 
 
@@ -167,6 +171,51 @@ def pic18_code_protected(path):
     return cfg is not None and not (cfg & 0x01)
 
 
+def normalize_part(name):
+    """18F65K40 / pic18f65k40 -> PIC18F65K40 (AVR, SAM and memory parts unchanged)."""
+    n = name.strip().upper()
+    if re.match(r"^(10|12|16|18|24|32)[A-Z]", n):
+        n = "PIC" + n
+    elif re.match(r"^(30|33)[A-Z]", n):
+        n = "DSPIC" + n
+    return n.replace("DSPIC", "dsPIC")
+
+
+_PART_PATTERNS = [
+    # settings.ini with a line deviceid:<device>
+    ("settings.ini", re.compile(r"deviceid\s*:\s*([0-9A-Za-z]+)", re.I)),
+    # project loader settings: PARCA = "PIC18F65K40" (or PART = ...)
+    (os.path.join("Araclar", "yukleyici_ayar.py"),
+     re.compile(r"^\s*(?:PARCA|PART)\s*=\s*[\"']([0-9A-Za-z]+)[\"']", re.M)),
+    (os.path.join("Araclar", "build_ayar.py"), re.compile(r"deviceid\s*:\s*([0-9A-Za-z]+)", re.I)),
+]
+
+
+def part_from_hex(hex_path, max_up=6):
+    """Find the processor of a hex file from the project files around it.
+
+    Walks from the hex folder upwards and returns (part, source file) for the first
+    settings.ini / Araclar\\yukleyici_ayar.py / Araclar\\build_ayar.py naming a device.
+    """
+    folder = os.path.dirname(os.path.abspath(hex_path))
+    for _ in range(max_up):
+        for rel, pattern in _PART_PATTERNS:
+            path = os.path.join(folder, rel)
+            if os.path.isfile(path):
+                try:
+                    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                        match = pattern.search(fh.read())
+                except OSError:
+                    match = None
+                if match:
+                    return normalize_part(match.group(1)), path
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return None, None
+
+
 def load_settings():
     settings = dict(DEFAULT_SETTINGS)
     try:
@@ -201,6 +250,7 @@ class App(tk.Tk):
         self.process = None
         self.out_queue = queue.Queue()
         self.busy = False
+        self.stop_requested = False
 
         self._build_vars()
         self._build_ui()
@@ -252,7 +302,9 @@ class App(tk.Tk):
         self.cb_part = ttk.Combobox(f_dev, textvariable=self.v_part, height=20)
         self.cb_part.grid(row=0, column=1, sticky="ew", **pad)
         self.cb_part.bind("<KeyRelease>", self._filter_parts)
-        ttk.Label(f_dev, textvariable=self.v_family, width=14).grid(row=0, column=2, sticky="w", **pad)
+        self.btn_detect = ttk.Button(f_dev, text="Karttan bul", command=self.do_detect_part)
+        self.btn_detect.grid(row=0, column=2, **pad)
+        ttk.Label(f_dev, textvariable=self.v_family, width=8).grid(row=0, column=3, sticky="w", **pad)
 
         ttk.Label(f_dev, text="Programlayici:").grid(row=1, column=0, sticky="w", **pad)
         tool_values = [f"{code} - {label}" for code, label in TOOLS]
@@ -279,6 +331,8 @@ class App(tk.Tk):
         self.cb_hex = ttk.Combobox(f_hex, textvariable=self.v_hex,
                                    values=self.settings.get("recent_hex", []))
         self.cb_hex.grid(row=0, column=0, sticky="ew", **pad)
+        self.cb_hex.bind("<<ComboboxSelected>>", lambda _e: self._part_from_hex())
+        self.cb_hex.bind("<FocusOut>", lambda _e: self._part_from_hex())
         ttk.Button(f_hex, text="Sec...", command=self._browse_hex).grid(row=0, column=1, **pad)
 
         # options
@@ -406,6 +460,28 @@ class App(tk.Tk):
                                           filetypes=[("Hex", "*.hex"), ("Tumu", "*.*")])
         if path:
             self.v_hex.set(os.path.normpath(path))
+            self._part_from_hex()
+
+    def _part_from_hex(self):
+        """Fill the processor from the project files around the selected hex."""
+        path = self.v_hex.get().strip().strip('"')
+        if not path or not os.path.isfile(path) or path == getattr(self, "_last_hex_scan", None):
+            return
+        self._last_hex_scan = path
+        part, source = part_from_hex(path)
+        if not part:
+            self.log("Hex'in islemcisi proje dosyalarindan bulunamadi; elle secin ya da 'Karttan bul'.")
+            return
+        if part.upper() != self.v_part.get().strip().upper():
+            self.v_part.set(part)
+            self.log(f"Islemci hex'ten: {part}  ({source})", "ok")
+        else:
+            self.log(f"Hex'in islemcisi secili islemciyle ayni: {part}")
+
+    def _remember_part(self, part):
+        recent = [p for p in self.settings.get("recent_parts", []) if p.upper() != part.upper()]
+        recent.insert(0, part)
+        self.settings["recent_parts"] = recent[:10]
 
     def _remember_hex(self, path):
         recent = [p for p in self.settings.get("recent_hex", []) if p != path]
@@ -419,19 +495,24 @@ class App(tk.Tk):
         self.txt.see("end")
 
     # -- command building ---------------------------------------------------
-    def _base_args(self):
-        """Common arguments: part, tool, power and interface options. None on error."""
+    def _base_args(self, part=None):
+        """Common arguments: part, tool, power and interface options. None on error.
+
+        With part given (board auto detection) the part checks are skipped.
+        """
         ipe = self.v_ipecmd.get().strip()
         if not os.path.isfile(ipe):
             messagebox.showerror(APP_NAME, "ipecmd.exe yolu gecersiz.")
             return None
-        part = self.v_part.get().strip()
-        if not part:
-            messagebox.showerror(APP_NAME, "Islemci secin.")
-            return None
-        if self.devices and part.upper() not in self.devices:
-            if not messagebox.askyesno(APP_NAME, f"'{part}' kurulu paketlerde yok. Yine de denensin mi?"):
+        if part is None:
+            part = self.v_part.get().strip()
+            if not part:
+                messagebox.showerror(APP_NAME, "Islemci secin ya da 'Karttan bul'a basin.")
                 return None
+            if self.devices and part.upper() not in self.devices:
+                if not messagebox.askyesno(APP_NAME,
+                                           f"'{part}' kurulu paketlerde yok. Yine de denensin mi?"):
+                    return None
         args = [ipe, "-P" + part_argument(part)]
         serial = self.v_serial.get().strip()
         args.append("-TS" + serial if serial else "-TP" + self.v_tool.get())
@@ -538,7 +619,63 @@ class App(tk.Tk):
         if args and hex_path:
             self._run(args + ["-F" + hex_path, "-K"], "Hex checksum")
 
+    def do_detect_part(self):
+        """Find the processor on the board by trying candidate parts with -I."""
+        if self.busy:
+            return
+        candidates = []
+        for p in ([self.v_part.get()] + self.settings.get("recent_parts", [])
+                  + self.settings.get("known_parts", [])):
+            p = normalize_part(p) if p.strip() else ""
+            if p and p.upper() not in (c.upper() for c in candidates):
+                if not self.devices or p.upper() in self.devices:
+                    candidates.append(p)
+        if not candidates:
+            messagebox.showinfo(APP_NAME, "Denenecek islemci yok. Islemciyi bir kez elle secin.")
+            return
+        jobs = []
+        for p in candidates:
+            args = self._base_args(part=p)
+            if not args:
+                return
+            jobs.append((p, args + ["-I"]))
+        self._store_settings()
+        os.makedirs(WORK_DIR, exist_ok=True)
+        self.log(f"\n=== Islemci arama ({time.strftime('%H:%M:%S')}) ===", "cmd")
+        self.log("Denenecek: " + ", ".join(candidates) + f"  (her biri ~18 sn)", "cmd")
+        self._set_busy(True, "Islemci araniyor...")
+        threading.Thread(target=self._detect_worker, args=(jobs,), daemon=True).start()
+
+    def _detect_worker(self, jobs):
+        start = time.time()
+        found = None
+        for part, args in jobs:
+            if self.stop_requested:
+                break
+            self.out_queue.put(("line", f"--- {part} deneniyor ---"))
+            code, lines = self._exec(args, echo=False)
+            text = "\n".join(lines)
+            if re.search(r"Target device \S+ found", text, re.I):
+                found = part
+                for line in lines:
+                    if "found" in line.lower() or "revision" in line.lower() or "volt" in line.lower():
+                        self.out_queue.put(("line", line))
+                break
+            if "programmer not found" in text.lower():
+                self.out_queue.put(("line", "Programmer not found."))
+                code = 9
+                self.out_queue.put(("done", ("Islemci arama", code, time.time() - start)))
+                return
+            self.out_queue.put(("line", f"{part} degil."))
+        if found:
+            self.out_queue.put(("detected", found))
+        else:
+            self.out_queue.put(("line", "Bilinen islemcilerden hicbiri degil: islemciyi elle secin "
+                                        "(bir kez bulunan sonra listeye eklenir)."))
+        self.out_queue.put(("done", ("Islemci arama", 0 if found else 1, time.time() - start)))
+
     def do_stop(self):
+        self.stop_requested = True
         if self.process and self.process.poll() is None:
             self.process.kill()
             self.log("Islem durduruldu.", "err")
@@ -547,8 +684,10 @@ class App(tk.Tk):
     def _set_busy(self, busy, status=None):
         self.busy = busy
         state = "disabled" if busy else "normal"
-        for b in self.action_buttons:
+        for b in self.action_buttons + [self.btn_detect]:
             b.configure(state=state)
+        if busy:
+            self.stop_requested = False
         self.btn_stop.configure(state="normal" if busy else "disabled")
         if busy:
             self.progress.start(12)
@@ -568,8 +707,9 @@ class App(tk.Tk):
         self._set_busy(True, f"{title} suruyor...")
         threading.Thread(target=self._worker, args=(args, title), daemon=True).start()
 
-    def _worker(self, args, title):
-        start = time.time()
+    def _exec(self, args, echo=True):
+        """Run ipecmd, optionally streaming its lines to the log. Returns (code, lines)."""
+        lines = []
         try:
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             env = dict(os.environ)
@@ -580,11 +720,22 @@ class App(tk.Tk):
             for raw in self.process.stdout:
                 line = raw.decode("cp1254", errors="replace").rstrip()
                 if line and not line.startswith("Picked up JAVA_TOOL_OPTIONS"):
-                    self.out_queue.put(("line", line))
+                    lines.append(line)
+                    if echo:
+                        self.out_queue.put(("line", line))
             code = self.process.wait()
         except OSError as exc:
             self.out_queue.put(("line", f"Calistirilamadi: {exc}"))
             code = -1
+        return code, lines
+
+    def _worker(self, args, title):
+        start = time.time()
+        code, lines = self._exec(args)
+        for line in lines:
+            match = re.search(r"Target device (\S+) found", line, re.I)
+            if match:
+                self.out_queue.put(("seen", normalize_part(match.group(1))))
         self.out_queue.put(("done", (title, code, time.time() - start)))
 
     def _poll_output(self):
@@ -599,6 +750,12 @@ class App(tk.Tk):
                     elif "error" in low or "failed" in low or "fail" in low:
                         tag = "err"
                     self.log(data, tag)
+                elif kind == "seen":
+                    self._remember_part(data)
+                elif kind == "detected":
+                    self.v_part.set(data)
+                    self._remember_part(data)
+                    self.log(f"Karttaki islemci: {data}", "ok")
                 else:
                     title, code, secs = data
                     if code == 0:
