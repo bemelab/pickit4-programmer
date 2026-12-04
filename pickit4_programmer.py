@@ -25,7 +25,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.11"
+APP_VERSION = "1.0.12"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -71,6 +71,8 @@ TEXTS = {
     "opt_keep_ee": ("EEPROM'u koru", "Preserve EEPROM"),
     "opt_lvp": ("D\u00fc\u015f\u00fck gerilim programlama (LVP)", "Low voltage programming (LVP)"),
     "opt_vdd_first": ("\u00d6nce VDD (VPP yerine)", "VDD first (instead of VPP)"),
+    "opt_quick": ("H\u0131zl\u0131 biti\u015f (sonu\u00e7tan sonra ipecmd'yi kapat)",
+                  "Quick finish (close ipecmd after the result)"),
     "btn_read_id": ("Kimlik oku", "Read ID"),
     "btn_program": ("Programla", "Program"),
     "btn_verify": ("Do\u011frula", "Verify"),
@@ -308,6 +310,7 @@ DEFAULT_SETTINGS = {
     "lvp": False,
     "preserve_eeprom": False,
     "vdd_first": False,
+    "quick_finish": True,
     "avr_interface": "",
     # Parts tried by "Detect on board", after the selected and the recently found ones.
     # Add the devices you use in settings.json, e.g. ["PIC16F1939", "PIC18F45K22"].
@@ -699,6 +702,7 @@ class App(tk.Tk):
         self.devices = []
         self.process = None
         self._prog = None       # progress state of the running ipecmd operation
+        self._quick_finish = True
         self.out_queue = queue.Queue()
         self.busy = False
         self.stop_requested = False
@@ -728,6 +732,7 @@ class App(tk.Tk):
         self.v_lvp = tk.BooleanVar(value=s["lvp"])
         self.v_keep_ee = tk.BooleanVar(value=s["preserve_eeprom"])
         self.v_vdd_first = tk.BooleanVar(value=s["vdd_first"])
+        self.v_quick = tk.BooleanVar(value=s["quick_finish"])
         self.v_avr_if = tk.StringVar(value=s["avr_interface"])
         self.v_status = tk.StringVar(value=t("status_ready"))
         self._status_text = msg("status_ready")
@@ -831,6 +836,8 @@ class App(tk.Tk):
             row=2, column=0, sticky="w", **pad)
         ttk.Checkbutton(f_opt, text=t("opt_vdd_first"), variable=self.v_vdd_first).grid(
             row=2, column=1, sticky="w", **pad)
+        ttk.Checkbutton(f_opt, text=t("opt_quick"), variable=self.v_quick).grid(
+            row=2, column=2, sticky="w", **pad)
 
         # actions
         f_act = ttk.Frame(main)
@@ -1324,7 +1331,9 @@ class App(tk.Tk):
         if busy and phases is not None:
             self.progress.configure(mode="determinate", value=0)
             self._prog = {"title": phases, "floor": 0, "since": time.time(),
-                          "phase": "phase_start", "pct": -1}
+                          "phase": "phase_start", "pct": -1,
+                          # quick finish skips the shutdown phase: stretch the marks
+                          "scale": 100 / PROGRESS_STEPS[0][1] if self._quick_finish else 1}
         elif busy:
             self.progress.configure(mode="indeterminate")
             self.progress.start(12)
@@ -1355,6 +1364,7 @@ class App(tk.Tk):
         ceil = next((m for m in PROGRESS_MARKS if m > floor), PROGRESS_LAST)
         elapsed = time.time() - prog["since"]
         value = ceil - (ceil - floor) * math.exp(-elapsed / PROGRESS_TAU)
+        value = min(value * prog["scale"], PROGRESS_LAST)
         self.progress.configure(value=value)
         pct = int(value)
         if pct != prog["pct"]:
@@ -1390,6 +1400,12 @@ class App(tk.Tk):
                     lines.append(line)
                     if echo:
                         self.out_queue.put(("line", line))
+                    if self._quick_finish and line.startswith("Operation Succeeded"):
+                        # The work is done here; ipecmd still needs about 9 s to
+                        # shut down. A failure is left to finish, for its exit code.
+                        self.process.kill()
+                        self.process.wait()
+                        return 0, lines
             code = self.process.wait()
         except OSError as exc:
             self.out_queue.put(("line", msg("log_cannot_run", error=exc)))
@@ -1468,6 +1484,9 @@ class App(tk.Tk):
         s["lvp"] = self.v_lvp.get()
         s["preserve_eeprom"] = self.v_keep_ee.get()
         s["vdd_first"] = self.v_vdd_first.get()
+        s["quick_finish"] = self.v_quick.get()
+        # read here, on the GUI thread; the worker threads only read the bool
+        self._quick_finish = s["quick_finish"]
         s["avr_interface"] = self.v_avr_if.get()
         save_settings(s)
 
