@@ -1,32 +1,30 @@
-# PICkit4 Programmer - project rules
+# PICkit4 Programmer - notes for contributors and AI assistants
 
-## Language: everything on GitHub is English (user decision 03.12.2026)
-This repository is published on GitHub, so everything in it is English:
-README and other documents, file and folder names, script output, commit
-messages, tag and release texts, issue / PR texts. This overrides the
-maintainer's general rule "documents, changelog, commit messages in Turkish" for this
-repository only.
+## Public repository
+This is a public GitHub project for a general audience.
 
-- Code identifiers and comments: English, ASCII (as everywhere).
-- Screen texts: the `TEXTS` table in `pickit4_programmer.py` holds Turkish and
-  English; add both together. The default language is English.
-- Messages to the user in the chat stay Turkish.
-- Examples in README, docs, help texts and comments are generic (user decision
-  04.12.2026): placeholders such as `<MPLAB X folder>`, `vX.YY`, `<device>` or
-  common parts (PIC16F1939 ...), never paths, folders, product names or project
-  layouts taken from the author's computer or company.
+- Everything in the repository is English: README and other documents, file and
+  folder names, script output, commit messages, tags and release texts.
+- Examples are generic: placeholders such as `<MPLAB X folder>`, `vX.YY`,
+  `<device>`, or common parts (PIC16F1939, PIC18F45K22 ...). Do not mention
+  the author's own products, projects, customers, computers or folder layouts.
+- Defaults in the code are generic too. Personal setups (own device lists,
+  own project file formats) go into the local, git-ignored `settings.json`
+  (`known_parts`, `device_files`).
+
+## Code
+- Identifiers and comments: English, ASCII.
+- Screen texts: the `TEXTS` table in `pickit4_programmer.py`, Turkish and English;
+  add both together. Default language: English.
+- Version `X.Y.Z`: Z goes up per change; Y / X only with the maintainer's approval.
+- README keeps "Last update", the version and a History row (date DD.MM.YYYY).
+- Never commit `ipe\` (Microchip files) or `settings.json`.
+
+## Hardware
+- Writing to a board needs the maintainer's approval each time; read the device ID first.
 
 ## GitHub
-- Remote: `git@github.com:bemelab/pickit4-programmer.git` (created 04.12.2026 private, made public the same day).
-  Changing visibility asks for GitHub "Confirm access" (sudo mode); the user approves it.
-  The local folder keeps its old name `pickit4-programlayici`.
-- `gh` is not logged in on this computer; SSH works as `bemelab`. A new GitHub
-  repository is created in the desktop app's built-in browser (github.com/new,
-  signed in as `bemelab`), then pushed over SSH.
-- Push after every commit.
-
-## Other
-- Version `X.Y.Z`; only Z goes up without asking, Y / X only with the user's approval.
-- `ipe\` (portable ipecmd, Microchip files) and `settings.json` are never committed.
-- Writing to a board needs the user's approval each time; read the board ID first.
-- README keeps "Last update", the version and a History row (date DD.MM.YYYY).
+- Remote: `git@github.com:bemelab/pickit4-programmer.git` (public). Push after every commit.
+- If the `gh` CLI is not authenticated, repository settings can be changed in the
+  GitHub web UI; visibility changes ask for GitHub "Confirm access", which the
+  maintainer approves.

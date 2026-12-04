@@ -24,8 +24,8 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.5"
-APP_DATE = "03.12.2026"
+APP_VERSION = "1.0.6"
+APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
 
@@ -133,8 +133,10 @@ TEXTS = {
                      "Device from the hex: {part}  ({source})"),
     "log_hex_part_same": ("Hex'in i\u015flemcisi se\u00e7ili i\u015flemciyle ayn\u0131: {part}",
                           "The hex device matches the selected device: {part}"),
-    "msg_no_candidates": ("Denenecek i\u015flemci yok. \u0130\u015flemciyi bir kez elle se\u00e7in.",
-                          "No device to try. Select the device by hand once."),
+    "msg_no_candidates": ("Denenecek i\u015flemci yok. \u0130\u015flemciyi bir kez elle se\u00e7in "
+                          "ya da settings.json i\u00e7indeki known_parts listesine ekleyin.",
+                          "No device to try. Select the device by hand once, or add it "
+                          "to known_parts in settings.json."),
     "log_detect_list": ("Denenecek: {parts}  (her biri ~18 sn)", "To try: {parts}  (~18 s each)"),
     "log_trying": ("--- {part} deneniyor ---", "--- trying {part} ---"),
     "log_not_part": ("{part} de\u011fil.", "Not {part}."),
@@ -254,10 +256,20 @@ DEFAULT_SETTINGS = {
     "preserve_eeprom": False,
     "vdd_first": False,
     "avr_interface": "",
-    # Parts tried by "Detect on board", after the recently found ones.
-    # Default list: the devices of the author's own boards; edit known_parts in settings.json.
-    "known_parts": ["PIC18F65K40", "PIC18F6310"],
+    # Parts tried by "Detect on board", after the selected and the recently found ones.
+    # Add the devices you use in settings.json, e.g. ["PIC16F1939", "PIC18F45K22"].
+    "known_parts": [],
     "recent_parts": [],
+    # Project files that name the device of a hex: searched in the hex folder and
+    # the folders above it. "file" is relative to such a folder, "pattern" is a
+    # regular expression whose first group is the device name.
+    "device_files": [
+        # MPLAB X project: <targetDevice>PIC18F45K22</targetDevice>
+        {"file": "nbproject/configurations.xml",
+         "pattern": r"<targetDevice>\s*([0-9A-Za-z]+)\s*</targetDevice>"},
+        # plain text file holding only the device name: PIC16F1939
+        {"file": "device.txt", "pattern": r"^\s*([0-9A-Za-z]+)\s*$"},
+    ],
 }
 
 _language = "en"
@@ -406,25 +418,27 @@ def normalize_part(name):
     return n.replace("DSPIC", "dsPIC")
 
 
-_PART_PATTERNS = [
-    # settings.ini with a line deviceid:<device>
-    ("settings.ini", re.compile(r"deviceid\s*:\s*([0-9A-Za-z]+)", re.I)),
-    # project loader settings: PARCA = "PIC18F65K40" (or PART = ...)
-    (os.path.join("Araclar", "yukleyici_ayar.py"),
-     re.compile(r"^\s*(?:PARCA|PART)\s*=\s*[\"']([0-9A-Za-z]+)[\"']", re.M)),
-    (os.path.join("Araclar", "build_ayar.py"), re.compile(r"deviceid\s*:\s*([0-9A-Za-z]+)", re.I)),
-]
+def compile_device_files(entries):
+    """[(relative path, compiled regex)] from the device_files setting; bad entries skipped."""
+    result = []
+    for entry in entries or []:
+        try:
+            rel = os.path.normpath(entry["file"])
+            result.append((rel, re.compile(entry["pattern"], re.I | re.M)))
+        except (KeyError, TypeError, re.error):
+            continue
+    return result
 
 
-def part_from_hex(hex_path, max_up=6):
+def part_from_hex(hex_path, device_files, max_up=6):
     """Find the processor of a hex file from the project files around it.
 
-    Walks from the hex folder upwards and returns (part, source file) for the first
-    settings.ini / Araclar\\yukleyici_ayar.py / Araclar\\build_ayar.py naming a device.
+    Walks from the hex folder upwards (max_up folders) and returns (part, source
+    file) for the first file of device_files whose pattern matches.
     """
     folder = os.path.dirname(os.path.abspath(hex_path))
     for _ in range(max_up):
-        for rel, pattern in _PART_PATTERNS:
+        for rel, pattern in device_files:
             path = os.path.join(folder, rel)
             if os.path.isfile(path):
                 try:
@@ -808,7 +822,7 @@ class App(tk.Tk):
         if not path or not os.path.isfile(path) or path == getattr(self, "_last_hex_scan", None):
             return
         self._last_hex_scan = path
-        part, source = part_from_hex(path)
+        part, source = part_from_hex(path, compile_device_files(self.settings.get("device_files")))
         if not part:
             self.log(t("log_hex_part_unknown"))
             return

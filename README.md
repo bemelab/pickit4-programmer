@@ -1,27 +1,48 @@
 # PICkit4 Programmer
 
-Last update: 04.12.2026 · Version 1.0.5
+Last update: 04.12.2026 · Version 1.0.6
 
-A desktop programming front end for the Microchip **PICkit 4** (and PICkit 3, Snap, ICD 3/4, PKOB4, REAL ICE), written in Python / Tkinter. The back end is the MPLAB IPE command line (`ipecmd`). That gives you the PICkit4 and every device family that has a device pack (DFP): PIC10/12/16/18, PIC24, dsPIC, **PIC32**, AVR and SAM.
+A simple desktop GUI for programming Microchip microcontrollers with a **PICkit 4**, written in Python / Tkinter. It also works with the PICkit 3, MPLAB Snap, ICD 3 / ICD 4, PICkit On Board 4 and REAL ICE.
 
-The user interface is available in English and Turkish (menu **Language**).
+Under the hood it drives the MPLAB IPE command line tool (`ipecmd`), so it supports every device family that has a Microchip device pack: PIC10/12/16/18, PIC24, dsPIC, **PIC32**, AVR and SAM.
+
+Features:
+- Program, verify, read to a hex file, erase, blank check, hex checksum, read device ID
+- Power the target from the programmer (1.8–5.5 V)
+- Finds the device by itself: from the project the hex file belongs to, or by trying devices on the connected board
+- Portable: it can carry its own copy of `ipecmd`, so it runs on computers without MPLAB X
+- English and Turkish user interface
 
 ## Requirements
 
-- Windows 64-bit, Python 3.10+ (with Tkinter)
-- `ipecmd`: either the portable copy in the program folder (**`ipe\`**, no MPLAB X needed) or an installed MPLAB X / IPE. When `ipe\` exists it is always used.
-- The device pack of the family you program. The packs found are counted in the log at start-up.
-  If PIC32, PIC24 or dsPIC devices are missing, install their packs in MPLAB X → *Tools → Packs* (`PIC32MX_DFP`, `PIC32MZ-EF_DFP`, `PIC24F-GA-GB_DFP`, `dsPIC33E-GM-GP-MC-MU_DFP` …), then rebuild `ipe\`.
+- Windows 64-bit
+- Python 3.10 or newer (with Tkinter, included in the standard python.org installer)
+- `ipecmd`, from one of:
+  - the portable copy in the program folder (`ipe\`, see below), or
+  - an installed MPLAB X IDE / MPLAB IPE
+- The device pack (DFP) of the family you want to program. The program counts the devices it found in its log at start-up. Missing packs can be installed in MPLAB X under *Tools → Packs* (for example `PIC32MX_DFP`, `PIC24F-GA-GB_DFP`); rebuild the portable copy afterwards.
 
-## Portable copy (computer without MPLAB X)
+## Quick start
 
-`ipe\` is not in the repository (~1.1 GB, Microchip license). Build it once on a computer that has MPLAB X:
+1. Install MPLAB X (or IPE) and Python.
+2. Download or clone this repository.
+3. Double-click `PICkit4.bat`, or run:
+
+   ```powershell
+   python -I pickit4_programmer.py
+   ```
+
+4. Select a hex file, check the device, press **Program**.
+
+## Portable copy (computers without MPLAB X)
+
+The `ipe\` folder is not part of the repository: it is large (about 1.1 GB) and its contents are Microchip's. Build it once on a computer that has MPLAB X:
 
 ```powershell
 python -I prepare_ipe.py
 ```
 
-It finds the newest MPLAB X under `Program Files` by itself. To use another installation, give its folder:
+The script finds the newest MPLAB X under `Program Files`. To use another installation, give its folder:
 
 ```powershell
 python -I prepare_ipe.py --mplab "<MPLAB X folder>"
@@ -29,61 +50,73 @@ python -I prepare_ipe.py --mplab "<MPLAB X folder>"
 
 for example `--mplab "C:\Program Files\Microchip\MPLABX\vX.YY"`.
 
-The script copies only what `ipecmd` needs from the installed MPLAB X:
-- IPE and the MPLAB libraries it uses
+It copies only what `ipecmd` needs:
+- MPLAB IPE and the MPLAB libraries it uses
 - the Java runtime shipped with MPLAB X
-- the PICkit4 tool pack (`--all-tools` adds Snap / ICD4 / PKOB4 …)
-- every device pack, without the compiler folders (`xc8`, `xc16` …)
+- the PICkit 4 tool pack (`--all-tools` adds Snap, ICD 4, PKOB4 …)
+- all installed device packs, without the compiler folders (`xc8`, `xc16` …)
 - the Microchip WinUSB driver
 
-Then copy the whole program folder (`ipe\` included) to a USB stick or network share and put it on the other computer.
+Then copy the whole program folder, `ipe\` included, to the other computer. There:
+1. Install Python 3.10 or newer.
+2. If Windows does not recognize the PICkit 4 (no "Microchip WinUSB Device" in Device Manager), run `Install_Driver.bat`. It asks for administrator rights. Unplug the PICkit and plug it in again.
+3. Start `PICkit4.bat`. The log should say "Using the local ipecmd".
 
-On the new computer:
-1. Python 3.10+ must be installed.
-2. If Windows does not recognize the PICkit4 (no "Microchip WinUSB Device" in Device Manager), run **`Install_Driver.bat`**. It asks for administrator rights. Then unplug the PICkit4 and plug it in again.
-3. Start it with `PICkit4.bat`. The log should say "Using the local ipecmd".
-
-`ipecmd` computes its pack folder from its own location (`ipe\mplab_platform\mplab_ipe\ipecmd.jar` → `ipe\packs`). Checked on the development computer: after changing the version of a pack only in `ipe\packs`, "DFP Version Used" showed that version. A PIC18 board was also read and programmed through the portable copy (03.12.2026). It has not yet been tried on a computer that never had MPLAB X.
-
-## Running
-
-Double-click `PICkit4.bat`, or:
-
-```powershell
-python -I pickit4_programmer.py
-```
+When `ipe\` exists, the program always uses it. `ipecmd` locates its device packs relative to its own folder, so the copy uses `ipe\packs` and not the packs of an installed MPLAB X.
 
 ## Usage
 
-1. **Device**: usually you do not have to select it by hand:
-   - **From the hex:** when a hex is selected, its folder and up to five folders above it are searched for a project file that names the device, and the device is filled in. Recognized files and lines (`<device>` is for example `16F1939` or `PIC16F1939`):
-     - `settings.ini` with a line `deviceid:<device>`
-     - `Araclar\yukleyici_ayar.py` with a line `PARCA = "<device>"` or `PART = "<device>"`
-     - `Araclar\build_ayar.py` with a line `deviceid:<device>`
+1. **Device.** Usually filled in for you:
+   - **From the hex file:** when you select a hex, the program looks in its folder and up to five folders above it for a project file that names the device. By default it recognizes:
+     - an MPLAB X project (`nbproject\configurations.xml`, the `<targetDevice>` entry), so a hex in `dist\default\production\` of an MPLAB X project works directly;
+     - a `device.txt` file that contains only the device name, for example `PIC16F1939`.
 
-     If none is found, select the device by hand or use *Detect on board*.
-   - **Detect on board:** the selected device, the recently found ones and the known devices (`settings.json` → `known_parts`; default `["PIC18F65K40", "PIC18F6310"]`, replace them with the devices you use, for example `["PIC16F1939", "PIC18F45K22"]`) are tried one by one with an ID read; the one reported as "found" is selected (~18 s per try). `ipecmd` does not show the real device ID when it is given the wrong device, so scanning the whole list is not practical. Select a device that is not in the list by hand once; after a successful ID read it is added to the recent devices.
-   - **By hand:** from the list, which filters as you type (e.g. `PIC16F1939`, `PIC32MX795F512L`).
-2. **Programmer**: default `PK4 - PICkit 4`. If more than one PICkit is connected, enter the serial number.
-3. **Hex file**: select it; the last 15 files stay in the list.
-4. **Options**: power the target from the PICkit (on by default, 3.0 V; 1.8–5.5 V), check the device ID before writing (`-OV`, on by default), release from reset, preserve EEPROM, LVP, VDD first, AVR/SAM interface (UPDI, ISP …).
-5. **Buttons**: Read ID · Program · Verify · Read (to hex) · Erase · Blank check · Hex checksum · Stop.
+     You can add your own file formats in `settings.json` (see *Settings*).
+   - **Detect on board:** tries the selected device, the recently found ones and the devices in `known_parts` one after another with a device ID read, and selects the one that answers (about 18 s per try). `ipecmd` does not report the real device ID when it is given the wrong device, so the whole device list cannot be scanned this way. Select an unknown device by hand once; after a successful ID read it is remembered.
+   - **By hand:** type in the device box; the list filters as you type (for example `PIC16F1939`, `PIC32MX795F512L`).
+2. **Programmer.** Default `PK4 - PICkit 4`. With more than one programmer connected, enter the serial number of the one to use.
+3. **Hex file.** The last 15 files stay in the list.
+4. **Options.** Power the target from the programmer (on by default, 3.0 V), check the device ID before writing (on by default), release from reset when done, preserve EEPROM, low voltage programming (LVP), VDD first, AVR / SAM interface (UPDI, ISP, JTAG, SWD, PDI, TPI).
+5. **Buttons.** Read ID · Program · Verify · Read (to hex) · Erase · Blank check · Hex checksum · Stop.
 
-Program and Erase open a confirmation window that shows the device, the programmer and the power setting. The full `ipecmd` command line of every operation is written to the log.
+Program and Erase ask for confirmation and show the device, the programmer and the power setting. The full `ipecmd` command line of every operation is written to the log.
 
-**Menus:**
+**Menus**
 - **File → Exit**
-- **Language → Türkçe / English:** every screen text, confirmation window and log message switches to the selected language; the output of `ipecmd` itself stays in English. The choice is saved in `settings.json`; the default is English. The language cannot be changed while an operation is running.
-- **Help → About:** version, author, the `ipecmd` in use (local copy / installed MPLAB X), number of devices, Python / Tk version, project link and the Microchip license note.
+- **Language → English / Türkçe.** Changes every screen text, dialog and log message; the output of `ipecmd` itself stays in English. The choice is saved; it cannot be changed while an operation is running.
+- **Help → About.** Version, the `ipecmd` in use (local copy or installed MPLAB X), number of devices, Python / Tk version and the project link.
+
+## Settings
+
+Settings are saved in `settings.json` next to the program (not in git). Most of them are set from the window. Two lists are edited in the file:
+
+```json
+{
+  "known_parts": ["PIC16F1939", "PIC18F45K22"],
+  "device_files": [
+    {"file": "nbproject/configurations.xml",
+     "pattern": "<targetDevice>\\s*([0-9A-Za-z]+)\\s*</targetDevice>"},
+    {"file": "device.txt", "pattern": "^\\s*([0-9A-Za-z]+)\\s*$"},
+    {"file": "build/settings.ini", "pattern": "device\\s*=\\s*([0-9A-Za-z]+)"}
+  ]
+}
+```
+
+- `known_parts`: devices tried by *Detect on board*.
+- `device_files`: project files that name the device of a hex. `file` is relative to the hex folder or a folder above it; `pattern` is a regular expression (case-insensitive) whose first group is the device name. `16F1939` and `PIC16F1939` are both accepted. The last entry above is only an example of a custom format.
 
 ## Notes
 
-- `ipecmd` is a Java program: every operation takes 10–20 s. With a Turkish locale it cannot parse `-W3.3` and falls back to the default (3.00 V), so the program starts it with an English locale.
-- With a code-protected (CP) hex, Program verifies while writing; a separate Verify fails (exit code 7).
-- On the first connection `ipecmd` updates the PICkit4 firmware by itself.
-- MPLAB X or IPE holds the PICkit while open; if you see "Programmer not found (code 9)", close them.
-- Settings are kept in `settings.json` (not in git). Settings from versions up to 1.0.4 (`ayarlar.json`) are read once.
-- Code identifiers and comments are in English. Screen texts are in the `TEXTS` table in English and Turkish; add both languages together when adding a text.
+- `ipecmd` is a Java program, so every operation takes about 10–20 seconds.
+- On a computer with a non-English locale (for example Turkish), `ipecmd` misreads decimal voltages such as `3.3` and falls back to its default; the program therefore starts it with an English locale.
+- With a code-protected hex, **Program** verifies while writing. A separate **Verify** afterwards fails (exit code 7), because a protected device reads back as zeros.
+- On the first connection `ipecmd` may update the PICkit 4 firmware.
+- MPLAB X or MPLAB IPE keeps the programmer busy while open. If you get "Programmer not found (code 9)", close them.
+- If the log shows "Target Device ID (0x0) is an Invalid Device ID", the board does not answer: check the connection (pin 1 is MCLR), the power and the selected device.
+
+## Contributing
+
+Code identifiers and comments are in English. Screen texts are in the `TEXTS` table of `pickit4_programmer.py`, in Turkish and English; add both when you add a text.
 
 ## License
 
@@ -93,9 +126,10 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
-| 1.0.5 | 03.12.2026 | Everything in the repository in English: README, scripts, file names (`pickit4_programmer.py`, `prepare_ipe.py`, `Install_Driver.bat`, `settings.json`, `ipe\driver`). Default language English; old `ayarlar.json` settings are taken over with Turkish kept. |
-| 1.0.4 | 03.12.2026 | Turkish / English language option (Language menu, all screen texts and messages; Turkish texts now with Turkish letters). Help → About window. File → Exit. Both languages and the About window checked on screen; board operations unchanged. |
-| 1.0.3 | 03.12.2026 | Portable `ipecmd`: `ipe\` (Java + IPE + packs + driver, 1.1 GB); the program uses `ipe\` first and runs Java directly. Driver install script. Hint for "Invalid Device ID (0x0)". Board ID read through the local copy (PIC18F65K40 board, 3.00 V from the PICkit, "Target device PIC18F65K40 found", DFP 1.5.114 from `ipe\packs`), then a code-protected hex programmed (`-M -OV`, 3.00 V): "Programming/Verify complete", "Program Succeeded", ID read again. |
-| 1.0.2 | 03.12.2026 | Default power: 3.0 V from the PICkit. Automatic device: from the project files when a hex is selected, and "Detect on board" trying the known devices (tested on a board: not 6310 → 65K40 found, 35.8 s). |
-| 1.0.1 | 03.12.2026 | Tested on a board with a PICkit4: a PIC18F65K40 board (3.3 V from the PICkit) programmed and its user ID read back. `ipecmd` runs with an English locale (a 3.3 V request gives 3.25 V instead of 3.00 V). Program no longer sends a separate `-Y`; Verify warns on a code-protected hex; exit code 7 hint. |
-| 1.0.0 | 03.12.2026 | First version: `ipecmd` back end, device list from the installed packs, program / verify / read / erase / blank check / checksum. Tested without a board (code 9 handled). |
+| 1.0.6 | 04.12.2026 | Device-from-hex sources are configurable (`device_files`); built in: MPLAB X projects and `device.txt`. `known_parts` empty by default. README rewritten for general use. |
+| 1.0.5 | 03.12.2026 | Repository in English: README, scripts and file names (`pickit4_programmer.py`, `prepare_ipe.py`, `Install_Driver.bat`, `settings.json`). English is the default language. |
+| 1.0.4 | 03.12.2026 | English / Turkish user interface (Language menu). Help → About window. File → Exit. |
+| 1.0.3 | 03.12.2026 | Portable `ipecmd`: `prepare_ipe.py` builds `ipe\` (Java, IPE, packs, driver); the program uses it first. Driver install script. Hint for an unanswering board. Tested: device ID read and a code-protected hex programmed through the portable copy. |
+| 1.0.2 | 03.12.2026 | Default target power 3.0 V from the programmer. Automatic device: from project files next to the hex, and *Detect on board*. |
+| 1.0.1 | 03.12.2026 | Tested on a PIC18 board with a PICkit 4. `ipecmd` runs with an English locale (fixes the voltage on non-English systems). Program no longer runs a separate verify; Verify warns on a code-protected hex. |
+| 1.0.0 | 03.12.2026 | First version: program, verify, read, erase, blank check, checksum; device list from the installed packs. |
