@@ -2,7 +2,7 @@
 
 # PICkit4 Programmer
 
-Last update: 04.12.2026 · Version 1.0.11
+Last update: 04.12.2026 · Version 1.0.12
 
 A simple desktop GUI for programming Microchip microcontrollers with a **PICkit 4**, written in Python / Tkinter. It also works with the PICkit 3, MPLAB Snap, ICD 3 / ICD 4, PICkit On Board 4 and REAL ICE.
 
@@ -92,12 +92,14 @@ When `ipe\` exists, the program always uses it. `ipecmd` locates its device pack
    - **By hand:** type in the device box; the list filters as you type (for example `PIC16F1939`, `PIC32MX795F512L`).
 2. **Programmer.** Default `PK4 - PICkit 4`. With more than one programmer connected, enter the serial number of the one to use.
 3. **Hex file.** The last 15 files stay in the list.
-4. **Options.** Power the target from the programmer (on by default, 3.0 V), check the device ID before writing (on by default), release from reset when done, preserve EEPROM, low voltage programming (LVP), VDD first, AVR / SAM interface (UPDI, ISP, JTAG, SWD, PDI, TPI).
+4. **Options.** Power the target from the programmer (on by default, 3.0 V), check the device ID before writing (on by default), release from reset when done, preserve EEPROM, low voltage programming (LVP), VDD first, quick finish (on by default, see below), AVR / SAM interface (UPDI, ISP, JTAG, SWD, PDI, TPI).
 5. **Buttons.** Read ID · Program · Verify · Read (to hex) · Erase · Blank check · Hex checksum · Stop.
 
 Program and Erase ask for confirmation and show the device, the programmer and the power setting. The full `ipecmd` command line of every operation is written to the log.
 
-During an operation the progress bar and the status bar show its phase (starting `ipecmd`, connecting, device found, erasing, programming, verifying, closing) and a percentage. `ipecmd` reports no percentage of its own, so the bar follows the phases in its output; about half of the time goes to starting and closing the Java program.
+During an operation the progress bar and the status bar show its phase (starting `ipecmd`, connecting, device found, erasing, programming, verifying, closing) and a percentage. `ipecmd` reports no percentage of its own, so the bar follows the phases in its output.
+
+**Quick finish.** After printing "Operation Succeeded", `ipecmd` takes about 9 more seconds to shut down. With *Quick finish* on, the program closes `ipecmd` as soon as that line appears. On a PIC18 board with a PICkit 4 this cut Program from about 22 s to 13 s and Read ID from about 18 s to 9.5 s. A failed operation is always left to finish, so its exit code and hint are still shown. If your programmer or device behaves oddly after an operation, turn it off.
 
 **Menus**
 - **File → Exit**
@@ -125,7 +127,7 @@ Settings are saved in `settings.json` next to the program (not in git). Most of 
 
 ## Notes
 
-- `ipecmd` is a Java program, so every operation takes about 10–20 seconds.
+- `ipecmd` is a Java program, so every operation takes about 10–15 seconds with *Quick finish* (about 20 s without): about 5 s to load the device database and 4 s to connect to the programmer, before the operation itself.
 - On a computer with a non-English locale (for example Turkish), `ipecmd` misreads decimal voltages such as `3.3` and falls back to its default; the program therefore starts it with an English locale.
 - With a code-protected hex, **Program** verifies while writing. A separate **Verify** afterwards fails (exit code 7), because a protected device reads back as zeros.
 - On the first connection `ipecmd` may update the PICkit 4 firmware.
@@ -144,6 +146,7 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.12 | 04.12.2026 | *Quick finish* option (on by default): ipecmd is closed right after "Operation Succeeded" instead of waiting about 9 s for it to shut down. Tested on a PIC18 board with a PICkit 4: Program 22 s → 13 s, Read ID 18 s → 9.5 s, Read to hex file complete, next connection fine. Progress bar scaled for it. Progress bar tested on a board (1.0.11). |
 | 1.0.11 | 04.12.2026 | Progress bar for ipecmd operations: it follows the phases in the ipecmd output (starting, connecting, device found, erasing, programming, closing) and the status bar shows the phase and the percentage. Tested with recorded ipecmd output; not yet on a board. |
 | 1.0.10 | 04.12.2026 | The taskbar shows the program icon instead of the Python icon (own Windows AppUserModelID). |
 | 1.0.9 | 04.12.2026 | Temporary work folder renamed to `%TEMP%\pickit4_programmer` (its caches are rebuilt). |
