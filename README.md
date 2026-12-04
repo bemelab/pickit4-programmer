@@ -1,6 +1,6 @@
 # PICkit4 Programmer
 
-Last update: 04.12.2026 · Version 1.0.6
+Last update: 04.12.2026 · Version 1.0.7
 
 A simple desktop GUI for programming Microchip microcontrollers with a **PICkit 4**, written in Python / Tkinter. It also works with the PICkit 3, MPLAB Snap, ICD 3 / ICD 4, PICkit On Board 4 and REAL ICE.
 
@@ -72,7 +72,11 @@ When `ipe\` exists, the program always uses it. `ipecmd` locates its device pack
      - a `device.txt` file that contains only the device name, for example `PIC16F1939`.
 
      You can add your own file formats in `settings.json` (see *Settings*).
-   - **Detect on board:** tries the selected device, the recently found ones and the devices in `known_parts` one after another with a device ID read, and selects the one that answers (about 18 s per try). `ipecmd` does not report the real device ID when it is given the wrong device, so the whole device list cannot be scanned this way. Select an unknown device by hand once; after a successful ID read it is remembered.
+   - **Detect on board:** reads the device ID of the connected board and looks it up, similar to the auto-detect of `pk2cmd`:
+     - Devices are grouped by how they enter programming mode and read their device ID (taken from the tool pack's `scripts.xml`). When `ipecmd` is given any device of the right group, it reports the real device ID of the board, which is then looked up in the device packs. So one try covers a whole group (for example all PIC18 K40 / K42 / K83 devices).
+     - First the groups of the selected device, the recently found ones and `known_parts` are tried. If that fails, the program offers to scan all groups of the installed device packs (about 15 groups, roughly 18 s each; *Stop* cancels).
+     - Like `pk2cmd`, the scan tries the groups that never put a high programming voltage (VPP) on MCLR first and the high-voltage groups last. Still, scan only with a good programming connection; if unsure, select the device by hand and use *Read ID*.
+     - The first detection builds the group and ID tables (a few seconds) and caches them.
    - **By hand:** type in the device box; the list filters as you type (for example `PIC16F1939`, `PIC32MX795F512L`).
 2. **Programmer.** Default `PK4 - PICkit 4`. With more than one programmer connected, enter the serial number of the one to use.
 3. **Hex file.** The last 15 files stay in the list.
@@ -126,6 +130,7 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.7 | 04.12.2026 | *Detect on board* reads the board's device ID per programming group (from the tool pack `scripts.xml`) and looks it up in the device packs, like the `pk2cmd` auto-detect; optional scan of all groups, high-voltage groups last. Tested with a simulated `ipecmd`; not yet tested on a board. |
 | 1.0.6 | 04.12.2026 | Device-from-hex sources are configurable (`device_files`); built in: MPLAB X projects and `device.txt`. `known_parts` empty by default. README rewritten for general use. |
 | 1.0.5 | 03.12.2026 | Repository in English: README, scripts and file names (`pickit4_programmer.py`, `prepare_ipe.py`, `Install_Driver.bat`, `settings.json`). English is the default language. |
 | 1.0.4 | 03.12.2026 | English / Turkish user interface (Language menu). Help → About window. File → Exit. |
