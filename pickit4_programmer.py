@@ -806,7 +806,7 @@ class App(tk.Tk):
         self.txt.tag_configure("err", foreground="#c0141e", font=("Consolas", 9, "bold"))
 
         # status bar
-        self.progress = ttk.Progressbar(self.body, mode="indeterminate")
+        self.progress = ttk.Progressbar(self.body, mode="determinate", value=0)
         self.progress.pack(fill="x", side="bottom")
         ttk.Label(self.body, textvariable=self.v_status, anchor="w", padding=(8, 2)).pack(
             fill="x", side="bottom")
@@ -1245,9 +1245,12 @@ class App(tk.Tk):
             self.stop_requested = False
         self.btn_stop.configure(state="normal" if busy else "disabled")
         if busy:
+            self.progress.configure(mode="indeterminate")
             self.progress.start(12)
         else:
             self.progress.stop()
+            # an idle indeterminate bar still shows its block; show an empty bar
+            self.progress.configure(mode="determinate", value=0)
         if status:
             self.v_status.set(status)
 

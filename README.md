@@ -13,6 +13,16 @@ Features:
 - Portable: it can carry its own copy of `ipecmd`, so it runs on computers without MPLAB X
 - English and Turkish user interface
 
+## Screenshots
+
+Main window: the device was filled in from the MPLAB X project of the selected hex file.
+
+![Main window](docs/images/main_en.png)
+
+| About window | Turkish user interface |
+|---|---|
+| ![About window](docs/images/about_en.png) | ![Turkish user interface](docs/images/main_tr.png) |
+
 ## Requirements
 
 - Windows 64-bit
@@ -130,7 +140,7 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
-| 1.0.7 | 04.12.2026 | *Detect on board* reads the board's device ID per programming group (from the tool pack `scripts.xml`) and looks it up in the device packs, like the `pk2cmd` auto-detect; optional scan of all groups, high-voltage groups last. Tested with a simulated `ipecmd`; not yet tested on a board. |
+| 1.0.7 | 04.12.2026 | *Detect on board* reads the board's device ID per programming group (from the tool pack `scripts.xml`) and looks it up in the device packs, like the `pk2cmd` auto-detect; optional scan of all groups, high-voltage groups last. Tested with a simulated `ipecmd`; not yet tested on a board. Empty progress bar when idle. Screenshots in the README. |
 | 1.0.6 | 04.12.2026 | Device-from-hex sources are configurable (`device_files`); built in: MPLAB X projects and `device.txt`. `known_parts` empty by default. README rewritten for general use. |
 | 1.0.5 | 03.12.2026 | Repository in English: README, scripts and file names (`pickit4_programmer.py`, `prepare_ipe.py`, `Install_Driver.bat`, `settings.json`). English is the default language. |
 | 1.0.4 | 03.12.2026 | English / Turkish user interface (Language menu). Help → About window. File → Exit. |
