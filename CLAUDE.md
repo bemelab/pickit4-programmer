@@ -12,6 +12,14 @@ repository only.
   English; add both together. The default language is English.
 - Messages to the user in the chat stay Turkish.
 
+## GitHub
+- Remote: `git@github.com:bemelab/pickit4-programmer.git` (private, created 04.12.2026).
+  The local folder keeps its old name `pickit4-programlayici`.
+- `gh` is not logged in on this computer; SSH works as `bemelab`. A new GitHub
+  repository is created in the desktop app's built-in browser (github.com/new,
+  signed in as `bemelab`), then pushed over SSH.
+- Push after every commit.
+
 ## Other
 - Version `X.Y.Z`; only Z goes up without asking, Y / X only with the user's approval.
 - `ipe\` (portable ipecmd, Microchip files) and `settings.json` are never committed.
