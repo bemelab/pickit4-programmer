@@ -24,7 +24,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.7"
+APP_VERSION = "1.0.8"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -35,6 +35,8 @@ SETTINGS_FILE = os.path.join(SCRIPT_DIR, "settings.json")
 OLD_SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
 # Portable ipecmd copy made by prepare_ipe.py; used first when present
 BUNDLED_IPE_DIR = os.path.join(SCRIPT_DIR, "ipe")
+ICON_ICO = os.path.join(SCRIPT_DIR, "assets", "icon.ico")
+ICON_PNG = os.path.join(SCRIPT_DIR, "assets", "icon.png")
 WORK_DIR = os.path.join(tempfile.gettempdir(), "pickit4_programlayici")
 
 LANGUAGES = [("tr", "T\u00fcrk\u00e7e"), ("en", "English")]
@@ -305,6 +307,24 @@ def t(key, **kwargs):
         return key
     text = pair[1] if _language == "en" else pair[0]
     return text.format(**kwargs) if kwargs else text
+
+
+class Lazy:
+    """Text built when shown, so log lines and the status follow a language change."""
+
+    def __init__(self, func):
+        self.func = func
+
+    def __str__(self):
+        return self.func()
+
+    def __format__(self, spec):
+        return format(str(self), spec)
+
+
+def msg(key, **kwargs):
+    """Lazy t(key, **kwargs); kwargs may hold other Lazy texts (operation titles)."""
+    return Lazy(lambda: t(key, **kwargs))
 
 
 # ---------------------------------------------------------------------------
@@ -636,6 +656,11 @@ class App(tk.Tk):
         self.settings = load_settings()
         set_language(self.settings.get("language", "en"))
         self.geometry("900x700")
+        try:
+            # default= also gives the icon to the About window and dialogs
+            self.iconbitmap(default=ICON_ICO)
+        except tk.TclError:
+            pass
         self.minsize(760, 560)
 
         self.devices = []
@@ -671,6 +696,8 @@ class App(tk.Tk):
         self.v_vdd_first = tk.BooleanVar(value=s["vdd_first"])
         self.v_avr_if = tk.StringVar(value=s["avr_interface"])
         self.v_status = tk.StringVar(value=t("status_ready"))
+        self._status_text = msg("status_ready")
+        self.log_entries = []
         self.v_family = tk.StringVar(value="")
         self.v_part.trace_add("write", lambda *_: self._on_part_changed())
 
@@ -788,7 +815,7 @@ class App(tk.Tk):
         self.btn_stop = ttk.Button(f_act, text=t("btn_stop"), command=self.do_stop, state="disabled")
         self.btn_stop.pack(side="right", padx=3)
         ttk.Button(f_act, text=t("btn_clear_log"),
-                   command=lambda: self.txt.delete("1.0", "end")).pack(side="right", padx=3)
+                   command=self.clear_log).pack(side="right", padx=3)
 
         # log
         f_log = ttk.LabelFrame(main, text=t("frame_log"))
@@ -821,21 +848,14 @@ class App(tk.Tk):
             return
         set_language(code)
         self.settings["language"] = code
-        # keep the log, with its colors, across the rebuild
-        log_dump = self.txt.dump("1.0", "end-1c", text=True, tag=True)
         self.body.destroy()
         self._build_menu()
         self._build_ui()
-        open_tags = []
-        for kind, value, _index in log_dump:
-            if kind == "tagon":
-                open_tags.append(value)
-            elif kind == "tagoff" and value in open_tags:
-                open_tags.remove(value)
-            elif kind == "text":
-                self.txt.insert("end", value, tuple(open_tags))
+        # rebuild the log from its entries: own messages come out in the new language
+        for text, tag in self.log_entries:
+            self.txt.insert("end", str(text) + "\n", tag)
         self.txt.see("end")
-        self.v_status.set(t("status_ready"))
+        self.set_status(self._status_text)
         self._store_settings()
 
     # -- about --------------------------------------------------------------
@@ -847,7 +867,14 @@ class App(tk.Tk):
         frame = ttk.Frame(win, padding=16)
         frame.pack(fill="both", expand=True)
 
-        ttk.Label(frame, text=t("app_name"), font=("Segoe UI", 14, "bold")).pack(anchor="w")
+        head = ttk.Frame(frame)
+        head.pack(anchor="w", fill="x")
+        try:
+            self._about_icon = tk.PhotoImage(file=ICON_PNG).subsample(4)  # 256 -> 64 px
+            ttk.Label(head, image=self._about_icon).pack(side="left", padx=(0, 12))
+        except tk.TclError:
+            pass
+        ttk.Label(head, text=t("app_name"), font=("Segoe UI", 14, "bold")).pack(side="left")
         ttk.Label(frame, text=t("about_version", version=APP_VERSION, date=APP_DATE)).pack(
             anchor="w", pady=(0, 8))
         ttk.Label(frame, text=t("about_desc"), wraplength=440, justify="left").pack(
@@ -897,7 +924,7 @@ class App(tk.Tk):
         if local:
             # the portable copy always wins: the saved path belongs to one computer
             self.v_ipecmd.set(local)
-            self.log(t("log_local_ipecmd", path=local))
+            self.log(msg("log_local_ipecmd", path=local))
             self._load_devices()
         elif os.path.isfile(self.v_ipecmd.get()):
             self._load_devices()
@@ -909,25 +936,26 @@ class App(tk.Tk):
         candidates = find_ipecmd_candidates()
         if candidates:
             self.v_ipecmd.set(candidates[0])
-            self.log(t("log_ipecmd_found", path=candidates[0]))
+            self.log(msg("log_ipecmd_found", path=candidates[0]))
             self._load_devices()
         elif not quiet:
             messagebox.showwarning(t("app_name"), t("msg_ipecmd_missing"))
         else:
-            self.log(t("log_ipecmd_missing"), "err")
+            self.log(msg("log_ipecmd_missing"), "err")
 
     def _load_devices(self):
         self.devices = scan_devices(self.v_ipecmd.get())
         self.cb_part["values"] = self.devices
         families = {}
         for d in self.devices:
-            fam = device_family(d) or t("family_other")
+            fam = device_family(d)  # "" = other, named in the current language when shown
             families[fam] = families.get(fam, 0) + 1
-        summary = ", ".join(f"{k} {v}" for k, v in sorted(families.items()))
-        self.log(t("log_devices", count=len(self.devices), summary=summary))
+        summary = Lazy(lambda: ", ".join(
+            f"{k or t('family_other')} {v}" for k, v in sorted(families.items(), key=lambda kv: kv[0] or "~")))
+        self.log(msg("log_devices", count=len(self.devices), summary=summary))
         if not any(device_family(d) == "PIC32" for d in self.devices):
-            self.log(t("log_no_pic32")
-                     + t("log_no_pic32_local" if bundled_ipecmd() else "log_no_pic32_installed"))
+            suffix = "log_no_pic32_local" if bundled_ipecmd() else "log_no_pic32_installed"
+            self.log(Lazy(lambda: t("log_no_pic32") + t(suffix)))
 
     # -- events -------------------------------------------------------------
     def _on_part_changed(self):
@@ -969,13 +997,13 @@ class App(tk.Tk):
         self._last_hex_scan = path
         part, source = part_from_hex(path, compile_device_files(self.settings.get("device_files")))
         if not part:
-            self.log(t("log_hex_part_unknown"))
+            self.log(msg("log_hex_part_unknown"))
             return
         if part.upper() != self.v_part.get().strip().upper():
             self.v_part.set(part)
-            self.log(t("log_hex_part", part=part, source=source), "ok")
+            self.log(msg("log_hex_part", part=part, source=source), "ok")
         else:
-            self.log(t("log_hex_part_same", part=part))
+            self.log(msg("log_hex_part_same", part=part))
 
     def _remember_part(self, part):
         recent = [p for p in self.settings.get("recent_parts", []) if p.upper() != part.upper()]
@@ -990,8 +1018,18 @@ class App(tk.Tk):
 
     # -- logging ------------------------------------------------------------
     def log(self, text, tag=None):
-        self.txt.insert("end", text + "\n", tag)
+        """Append a line; text is a str (ipecmd output) or a Lazy (own message)."""
+        self.log_entries.append((text, tag))
+        self.txt.insert("end", str(text) + "\n", tag)
         self.txt.see("end")
+
+    def clear_log(self):
+        self.log_entries = []
+        self.txt.delete("1.0", "end")
+
+    def set_status(self, text):
+        self._status_text = text
+        self.v_status.set(str(text))
 
     # -- command building ---------------------------------------------------
     def _base_args(self, part=None):
@@ -1064,7 +1102,7 @@ class App(tk.Tk):
     def do_read_id(self):
         args = self._base_args()
         if args:
-            self._run(args + ["-I"], t("op_read_id"))
+            self._run(args + ["-I"], msg("op_read_id"))
 
     def do_program(self):
         args = self._base_args()
@@ -1080,7 +1118,7 @@ class App(tk.Tk):
             args.append("-OV")
         if self.v_keep_ee.get():
             args.append("-Z")
-        self._run(args, t("op_program"))
+        self._run(args, msg("op_program"))
 
     def do_verify(self):
         args = self._base_args()
@@ -1090,7 +1128,7 @@ class App(tk.Tk):
         if pic18_code_protected(hex_path) and not messagebox.askyesno(
                 t("app_name"), t("msg_verify_cp")):
             return
-        self._run(args + ["-F" + hex_path, "-Y"], t("op_verify"))
+        self._run(args + ["-F" + hex_path, "-Y"], msg("op_verify"))
 
     def do_read(self):
         args = self._base_args()
@@ -1100,23 +1138,23 @@ class App(tk.Tk):
         path = filedialog.asksaveasfilename(title=t("dlg_save_read"), defaultextension=".hex",
                                             initialfile=default, filetypes=[("Hex", "*.hex")])
         if path:
-            self._run(args + ["-GF" + os.path.normpath(path)], t("op_read"))
+            self._run(args + ["-GF" + os.path.normpath(path)], msg("op_read"))
 
     def do_erase(self):
         args = self._base_args()
         if args and self._confirm(t("confirm_erase")):
-            self._run(args + ["-E"], t("op_erase"))
+            self._run(args + ["-E"], msg("op_erase"))
 
     def do_blank_check(self):
         args = self._base_args()
         if args:
-            self._run(args + ["-C"], t("op_blank"))
+            self._run(args + ["-C"], msg("op_blank"))
 
     def do_checksum(self):
         args = self._base_args()
         hex_path = self._hex_path()
         if args and hex_path:
-            self._run(args + ["-F" + hex_path, "-K"], t("op_checksum"))
+            self._run(args + ["-F" + hex_path, "-K"], msg("op_checksum"))
 
     def do_detect_part(self):
         """Find the device on the board (see the board detection notes above)."""
@@ -1132,9 +1170,10 @@ class App(tk.Tk):
             if p and p not in candidates and (not self.devices or p in self.devices):
                 candidates.append(p)
         self._store_settings()
-        title = t("op_detect")
-        self.log(f"\n=== {title} ({time.strftime('%H:%M:%S')}) ===", "cmd")
-        self._set_busy(True, t("status_detecting"))
+        title = msg("op_detect")
+        stamp = time.strftime('%H:%M:%S')
+        self.log(Lazy(lambda: f"\n=== {title} ({stamp}) ==="), "cmd")
+        self._set_busy(True, msg("status_detecting"))
         job = {"title": title, "candidates": candidates, "base": args,
                "ipecmd": self.v_ipecmd.get().strip(), "tool": self.v_tool.get(),
                "devices": list(self.devices)}
@@ -1180,22 +1219,22 @@ class App(tk.Tk):
             plan, have_groups = self._detect_plan(job, full)
             device_ids = load_device_ids(job["ipecmd"])
         except (OSError, ValueError) as exc:
-            self.out_queue.put(("line", t("log_cannot_run", error=exc)))
+            self.out_queue.put(("line", msg("log_cannot_run", error=exc)))
             self.out_queue.put(("done", (title, 1, time.time() - start)))
             return
         if not have_groups:
-            self.out_queue.put(("line", t("log_no_groups")))
+            self.out_queue.put(("line", msg("log_no_groups")))
         if full:
-            self.out_queue.put(("line", t("log_full_scan", count=len(plan),
+            self.out_queue.put(("line", msg("log_full_scan", count=len(plan),
                                           minutes=max(1, round(len(plan) * 18 / 60)))))
         elif plan:
-            self.out_queue.put(("line", t("log_detect_list",
+            self.out_queue.put(("line", msg("log_detect_list",
                                           parts=", ".join(p for p, _ in plan))))
         found = None
         for i, (part, parts) in enumerate(plan, 1):
             if self.stop_requested:
                 break
-            self.out_queue.put(("line", t("log_trying_group", part=part, count=len(parts),
+            self.out_queue.put(("line", msg("log_trying_group", part=part, count=len(parts),
                                           index=i, total=len(plan))))
             args = job["base"] + ["-P" + part_argument(part), "-I"]
             code, lines = self._exec(args, echo=False)
@@ -1214,26 +1253,26 @@ class App(tk.Tk):
                 hits = match_device_id(raw, parts, device_ids)
                 if hits:
                     found = hits[0]
-                    self.out_queue.put(("line", t("log_id_read", id=f"0x{raw:X}",
+                    self.out_queue.put(("line", msg("log_id_read", id=f"0x{raw:X}",
                                                   parts=", ".join(hits[:6]))))
                     break
-                self.out_queue.put(("line", t("log_id_unknown", id=f"0x{raw:X}")))
+                self.out_queue.put(("line", msg("log_id_unknown", id=f"0x{raw:X}")))
             else:
-                self.out_queue.put(("line", t("log_no_answer_group")))
+                self.out_queue.put(("line", msg("log_no_answer_group")))
         if found:
             self.out_queue.put(("detected", found))
             self.out_queue.put(("done", (title, 0, time.time() - start)))
         elif not full and not self.stop_requested:
             self.out_queue.put(("ask_full", job))
         else:
-            self.out_queue.put(("line", t("log_none_matched")))
+            self.out_queue.put(("line", msg("log_none_matched")))
             self.out_queue.put(("done", (title, 1, time.time() - start)))
 
     def do_stop(self):
         self.stop_requested = True
         if self.process and self.process.poll() is None:
             self.process.kill()
-            self.log(t("log_stopped"), "err")
+            self.log(msg("log_stopped"), "err")
 
     # -- process handling ---------------------------------------------------
     def _set_busy(self, busy, status=None):
@@ -1252,7 +1291,7 @@ class App(tk.Tk):
             # an idle indeterminate bar still shows its block; show an empty bar
             self.progress.configure(mode="determinate", value=0)
         if status:
-            self.v_status.set(status)
+            self.set_status(status)
 
     def _run(self, args, title):
         if self.busy:
@@ -1260,9 +1299,10 @@ class App(tk.Tk):
         self._store_settings()
         os.makedirs(WORK_DIR, exist_ok=True)
         shown = " ".join(f'"{a}"' if " " in a else a for a in args)
-        self.log(f"\n=== {title} ({time.strftime('%H:%M:%S')}) ===", "cmd")
+        stamp = time.strftime('%H:%M:%S')
+        self.log(Lazy(lambda: f"\n=== {title} ({stamp}) ==="), "cmd")
         self.log(shown, "cmd")
-        self._set_busy(True, t("status_running", title=title))
+        self._set_busy(True, msg("status_running", title=title))
         threading.Thread(target=self._worker, args=(args, title), daemon=True).start()
 
     def _exec(self, args, echo=True):
@@ -1283,7 +1323,7 @@ class App(tk.Tk):
                         self.out_queue.put(("line", line))
             code = self.process.wait()
         except OSError as exc:
-            self.out_queue.put(("line", t("log_cannot_run", error=exc)))
+            self.out_queue.put(("line", msg("log_cannot_run", error=exc)))
             code = -1
         return code, lines
 
@@ -1302,38 +1342,38 @@ class App(tk.Tk):
                 kind, data = self.out_queue.get_nowait()
                 if kind == "line":
                     tag = None
-                    low = data.lower()
+                    low = str(data).lower()
                     if "complete" in low or "succeeded" in low or "passed" in low:
                         tag = "ok"
                     elif "error" in low or "failed" in low or "fail" in low:
                         tag = "err"
                     self.log(data, tag)
                     if "invalid device id" in low and "(0x0)" in low:
-                        self.log(t("log_no_response"), "err")
+                        self.log(msg("log_no_response"), "err")
                 elif kind == "seen":
                     self._remember_part(data)
                 elif kind == "ask_full":
-                    self.log(t("log_candidates_failed"))
+                    self.log(msg("log_candidates_failed"))
                     if messagebox.askyesno(t("app_name"), t("msg_full_scan"), icon="warning"):
                         threading.Thread(target=self._detect_worker, args=(data, True),
                                          daemon=True).start()
                     else:
-                        self.log(t("log_none_matched"))
-                        self._set_busy(False, t("status_failed", title=data["title"], code=1))
+                        self.log(msg("log_none_matched"))
+                        self._set_busy(False, msg("status_failed", title=data["title"], code=1))
                 elif kind == "detected":
                     self.v_part.set(data)
                     self._remember_part(data)
-                    self.log(t("log_detected", part=data), "ok")
+                    self.log(msg("log_detected", part=data), "ok")
                 else:
                     title, code, secs = data
                     if code == 0:
-                        self.log(t("log_done", title=title, secs=secs), "ok")
-                        self._set_busy(False, t("status_done", title=title))
+                        self.log(msg("log_done", title=title, secs=secs), "ok")
+                        self._set_busy(False, msg("status_done", title=title))
                     else:
-                        self.log(t("log_failed", title=title, code=code, secs=secs), "err")
+                        self.log(msg("log_failed", title=title, code=code, secs=secs), "err")
                         if code in EXIT_HINTS:
-                            self.log(t(EXIT_HINTS[code]), "err")
-                        self._set_busy(False, t("status_failed", title=title, code=code))
+                            self.log(msg(EXIT_HINTS[code]), "err")
+                        self._set_busy(False, msg("status_failed", title=title, code=code))
                     self.process = None
         except queue.Empty:
             pass
