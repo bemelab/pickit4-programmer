@@ -5,6 +5,10 @@ This is a public GitHub project for a general audience.
 
 - Everything in the repository is English: README and other documents, file and
   folder names, script output, commit messages, tags and release texts.
+- The same applies to local, git-ignored files: their names and contents
+  (for example `ipe\SOURCE.txt`, caches, logs and files the program writes).
+  Exceptions: the Turkish texts of the selectable Turkish language, user data
+  such as paths and device names, and third-party files.
 - Examples are generic: placeholders such as `<MPLAB X folder>`, `vX.YY`,
   `<device>`, or common parts (PIC16F1939, PIC18F45K22 ...). Do not mention
   the author's own products, projects, customers, computers or folder layouts.
