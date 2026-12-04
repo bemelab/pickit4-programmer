@@ -11,6 +11,7 @@ TEXTS table below, Turkish and English; the language is chosen from the menu.
 
 import glob
 import json
+import math
 import os
 import platform
 import queue
@@ -24,7 +25,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.10"
+APP_VERSION = "1.0.11"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -94,6 +95,18 @@ TEXTS = {
     "status_done": ("{title} tamam", "{title} done"),
     "status_failed": ("{title} ba\u015far\u0131s\u0131z (kod {code})", "{title} failed (code {code})"),
     "status_detecting": ("\u0130\u015flemci aran\u0131yor...", "Detecting device..."),
+    "status_phase": ("{title}: {phase}... %{pct}", "{title}: {phase}... {pct}%"),
+    # progress phases, recognized from the ipecmd output
+    "phase_start": ("ipecmd ba\u015flat\u0131l\u0131yor", "Starting ipecmd"),
+    "phase_connect": ("Programlay\u0131c\u0131ya ba\u011flan\u0131l\u0131yor",
+                      "Connecting to the programmer"),
+    "phase_device": ("\u0130\u015flemci bulundu", "Device found"),
+    "phase_erase": ("Siliniyor", "Erasing"),
+    "phase_program": ("Yaz\u0131l\u0131yor", "Programming"),
+    "phase_verify": ("Do\u011frulan\u0131yor", "Verifying"),
+    "phase_read": ("Okunuyor", "Reading"),
+    "phase_finish": ("Tamamlan\u0131yor", "Finishing"),
+    "phase_close": ("ipecmd kapan\u0131yor", "Closing ipecmd"),
     "log_done": ("{title} TAMAM ({secs:.1f} sn)", "{title} OK ({secs:.1f} s)"),
     "log_failed": ("{title} BA\u015eARISIZ, \u00e7\u0131k\u0131\u015f kodu {code} ({secs:.1f} sn)",
                    "{title} FAILED, exit code {code} ({secs:.1f} s)"),
@@ -251,6 +264,26 @@ TOOLS = [
 
 # Exit codes observed from ipecmd that have a hint text (TEXTS key)
 EXIT_HINTS = {7: "hint_7", 9: "hint_9"}
+
+# Progress of an ipecmd operation. ipecmd prints no percentage, so the bar
+# follows the phases seen in its output: (pattern, percent, phase TEXTS key),
+# checked in order, first match wins. Percentages are spread by the measured
+# time of each phase: about 5 s loading the device database, 4 s connecting,
+# under a second for the operation itself and about 9 s shutting down.
+PROGRESS_STEPS = [
+    (re.compile(r"Operation (Succeeded|Failed)", re.I), 66, "phase_close"),
+    (re.compile(r"^DFP Version Used", re.I), 20, "phase_connect"),
+    (re.compile(r"^Connecting to", re.I), 25, "phase_connect"),
+    (re.compile(r"Target device \S+ found", re.I), 45, "phase_device"),
+    (re.compile(r"^Erasing", re.I), 50, "phase_erase"),
+    (re.compile(r"will be programmed", re.I), 54, "phase_program"),
+    (re.compile(r"will be verified", re.I), 54, "phase_verify"),
+    (re.compile(r"will be read|^Reading", re.I), 54, "phase_read"),
+    (re.compile(r"complete$|Succeeded\.?$|Passed", re.I), 62, "phase_finish"),
+]
+PROGRESS_MARKS = sorted({step[1] for step in PROGRESS_STEPS})
+PROGRESS_LAST = 98      # the bar waits here until ipecmd has exited
+PROGRESS_TAU = 3.0      # seconds; how fast the bar creeps toward the next mark
 
 # ipecmd is a Java program; with a Turkish locale it cannot parse "-W3.3" and
 # silently falls back to the default VDD. Force an English locale.
@@ -665,6 +698,7 @@ class App(tk.Tk):
 
         self.devices = []
         self.process = None
+        self._prog = None       # progress state of the running ipecmd operation
         self.out_queue = queue.Queue()
         self.busy = False
         self.stop_requested = False
@@ -1275,7 +1309,9 @@ class App(tk.Tk):
             self.log(msg("log_stopped"), "err")
 
     # -- process handling ---------------------------------------------------
-    def _set_busy(self, busy, status=None):
+    def _set_busy(self, busy, status=None, phases=None, full=False):
+        """phases: title of an ipecmd operation whose progress follows its output
+        (determinate bar); otherwise a busy bar. full: leave the bar full when idle."""
         self.busy = busy
         state = "disabled" if busy else "normal"
         for b in self.action_buttons + [self.btn_detect]:
@@ -1283,15 +1319,48 @@ class App(tk.Tk):
         if busy:
             self.stop_requested = False
         self.btn_stop.configure(state="normal" if busy else "disabled")
-        if busy:
+        self.progress.stop()
+        self._prog = None
+        if busy and phases is not None:
+            self.progress.configure(mode="determinate", value=0)
+            self._prog = {"title": phases, "floor": 0, "since": time.time(),
+                          "phase": "phase_start", "pct": -1}
+        elif busy:
             self.progress.configure(mode="indeterminate")
             self.progress.start(12)
         else:
-            self.progress.stop()
             # an idle indeterminate bar still shows its block; show an empty bar
-            self.progress.configure(mode="determinate", value=0)
+            self.progress.configure(mode="determinate", value=100 if full else 0)
         if status:
             self.set_status(status)
+        if self._prog:
+            self._tick_progress()
+
+    def _progress_line(self, line):
+        """Move the progress bar to the phase that an ipecmd output line starts."""
+        if not self._prog:
+            return
+        for pattern, pct, phase in PROGRESS_STEPS:
+            if pattern.search(line):
+                if pct > self._prog["floor"]:
+                    self._prog.update(floor=pct, since=time.time(), phase=phase)
+                return
+
+    def _tick_progress(self):
+        """Creep toward the next mark so the bar keeps moving inside a phase."""
+        prog = self._prog
+        if not prog:
+            return
+        floor = prog["floor"]
+        ceil = next((m for m in PROGRESS_MARKS if m > floor), PROGRESS_LAST)
+        elapsed = time.time() - prog["since"]
+        value = ceil - (ceil - floor) * math.exp(-elapsed / PROGRESS_TAU)
+        self.progress.configure(value=value)
+        pct = int(value)
+        if pct != prog["pct"]:
+            prog["pct"] = pct
+            self.set_status(msg("status_phase", title=prog["title"],
+                                phase=msg(prog["phase"]), pct=pct))
 
     def _run(self, args, title):
         if self.busy:
@@ -1302,7 +1371,7 @@ class App(tk.Tk):
         stamp = time.strftime('%H:%M:%S')
         self.log(Lazy(lambda: f"\n=== {title} ({stamp}) ==="), "cmd")
         self.log(shown, "cmd")
-        self._set_busy(True, msg("status_running", title=title))
+        self._set_busy(True, msg("status_running", title=title), phases=title)
         threading.Thread(target=self._worker, args=(args, title), daemon=True).start()
 
     def _exec(self, args, echo=True):
@@ -1348,6 +1417,7 @@ class App(tk.Tk):
                     elif "error" in low or "failed" in low or "fail" in low:
                         tag = "err"
                     self.log(data, tag)
+                    self._progress_line(str(data))
                     if "invalid device id" in low and "(0x0)" in low:
                         self.log(msg("log_no_response"), "err")
                 elif kind == "seen":
@@ -1368,7 +1438,8 @@ class App(tk.Tk):
                     title, code, secs = data
                     if code == 0:
                         self.log(msg("log_done", title=title, secs=secs), "ok")
-                        self._set_busy(False, msg("status_done", title=title))
+                        self._set_busy(False, msg("status_done", title=title),
+                                       full=self._prog is not None)
                     else:
                         self.log(msg("log_failed", title=title, code=code, secs=secs), "err")
                         if code in EXIT_HINTS:
@@ -1377,6 +1448,7 @@ class App(tk.Tk):
                     self.process = None
         except queue.Empty:
             pass
+        self._tick_progress()
         self._poll_id = self.after(100, self._poll_output)
 
     # -- settings -----------------------------------------------------------
