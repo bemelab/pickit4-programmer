@@ -25,7 +25,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.12"
+APP_VERSION = "1.0.13"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -150,7 +150,7 @@ TEXTS = {
                      "Device from the hex: {part}  ({source})"),
     "log_hex_part_same": ("Hex'in i\u015flemcisi se\u00e7ili i\u015flemciyle ayn\u0131: {part}",
                           "The hex device matches the selected device: {part}"),
-    "log_detect_list": ("Denenecek: {parts}  (her biri ~18 sn)", "To try: {parts}  (~18 s each)"),
+    "log_detect_list": ("Denenecek: {parts}  (her biri ~{secs} sn)", "To try: {parts}  (~{secs} s each)"),
     "log_none_matched": ("Bilinen i\u015flemcilerden hi\u00e7biri de\u011fil: i\u015flemciyi elle se\u00e7in "
                          "(bir kez bulunan sonra listeye eklenir).",
                          "None of the known devices: select the device by hand "
@@ -283,6 +283,12 @@ PROGRESS_STEPS = [
     (re.compile(r"will be read|^Reading", re.I), 54, "phase_read"),
     (re.compile(r"complete$|Succeeded\.?$|Passed", re.I), 62, "phase_finish"),
 ]
+# Detect on board: ipecmd is closed as soon as one of these lines tells the
+# result of an ID read, instead of waiting about 9 s for it to shut down.
+DETECT_STOP = re.compile(r"Operation (Succeeded|Failed)|Target Device ID \(|"
+                         r"Target device \S+ found|programmer not found", re.I)
+DETECT_TRY_SECS = 10    # one try: ~5 s device database, ~4 s connecting
+
 PROGRESS_MARKS = sorted({step[1] for step in PROGRESS_STEPS})
 PROGRESS_LAST = 98      # the bar waits here until ipecmd has exited
 PROGRESS_TAU = 3.0      # seconds; how fast the bar creeps toward the next mark
@@ -1267,10 +1273,12 @@ class App(tk.Tk):
             self.out_queue.put(("line", msg("log_no_groups")))
         if full:
             self.out_queue.put(("line", msg("log_full_scan", count=len(plan),
-                                          minutes=max(1, round(len(plan) * 18 / 60)))))
+                                          minutes=max(1, round(len(plan) * DETECT_TRY_SECS
+                                                               / 60)))))
         elif plan:
             self.out_queue.put(("line", msg("log_detect_list",
-                                          parts=", ".join(p for p, _ in plan))))
+                                          parts=", ".join(p for p, _ in plan),
+                                          secs=DETECT_TRY_SECS)))
         found = None
         for i, (part, parts) in enumerate(plan, 1):
             if self.stop_requested:
@@ -1278,7 +1286,8 @@ class App(tk.Tk):
             self.out_queue.put(("line", msg("log_trying_group", part=part, count=len(parts),
                                           index=i, total=len(plan))))
             args = job["base"] + ["-P" + part_argument(part), "-I"]
-            code, lines = self._exec(args, echo=False)
+            # only the ID answer is needed: stop ipecmd at it, success or not
+            code, lines = self._exec(args, echo=False, stop_on=DETECT_STOP)
             text = "\n".join(lines)
             match = re.search(r"Target device (\S+) found", text, re.I)
             if match:
@@ -1384,8 +1393,9 @@ class App(tk.Tk):
         self._set_busy(True, msg("status_running", title=title), phases=title)
         threading.Thread(target=self._worker, args=(args, title), daemon=True).start()
 
-    def _exec(self, args, echo=True):
-        """Run ipecmd, optionally streaming its lines to the log. Returns (code, lines)."""
+    def _exec(self, args, echo=True, stop_on=None):
+        """Run ipecmd, optionally streaming its lines to the log. Returns (code, lines).
+        stop_on: regex; ipecmd is closed at the first matching line (code 0)."""
         lines = []
         try:
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -1400,6 +1410,10 @@ class App(tk.Tk):
                     lines.append(line)
                     if echo:
                         self.out_queue.put(("line", line))
+                    if stop_on is not None and stop_on.search(line):
+                        self.process.kill()
+                        self.process.wait()
+                        return 0, lines
                     if self._quick_finish and line.startswith("Operation Succeeded"):
                         # The work is done here; ipecmd still needs about 9 s to
                         # shut down. A failure is left to finish, for its exit code.
