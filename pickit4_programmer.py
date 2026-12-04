@@ -409,7 +409,7 @@ def pic18_code_protected(path):
 
 
 def normalize_part(name):
-    """18F65K40 / pic18f65k40 -> PIC18F65K40 (AVR, SAM and memory parts unchanged)."""
+    """16F1939 / pic16f1939 -> PIC16F1939 (AVR, SAM and memory parts unchanged)."""
     n = name.strip().upper()
     if re.match(r"^(10|12|16|18|24|32)[A-Z]", n):
         n = "PIC" + n
