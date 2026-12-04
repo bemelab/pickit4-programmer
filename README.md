@@ -2,7 +2,7 @@
 
 # PICkit4 Programmer
 
-Last update: 04.12.2026 · Version 1.0.12
+Last update: 04.12.2026 · Version 1.0.13
 
 A simple desktop GUI for programming Microchip microcontrollers with a **PICkit 4**, written in Python / Tkinter. It also works with the PICkit 3, MPLAB Snap, ICD 3 / ICD 4, PICkit On Board 4 and REAL ICE.
 
@@ -86,7 +86,7 @@ When `ipe\` exists, the program always uses it. `ipecmd` locates its device pack
      You can add your own file formats in `settings.json` (see *Settings*).
    - **Detect on board:** reads the device ID of the connected board and looks it up, similar to the auto-detect of `pk2cmd`:
      - Devices are grouped by how they enter programming mode and read their device ID (taken from the tool pack's `scripts.xml`). When `ipecmd` is given any device of the right group, it reports the real device ID of the board, which is then looked up in the device packs. So one try covers a whole group (for example all PIC18 K40 / K42 / K83 devices).
-     - First the groups of the selected device, the recently found ones and `known_parts` are tried. If that fails, the program offers to scan all groups of the installed device packs (about 15 groups, roughly 18 s each; *Stop* cancels).
+     - First the groups of the selected device, the recently found ones and `known_parts` are tried. If that fails, the program offers to scan all groups of the installed device packs (about 15 groups, about 10 s each; *Stop* cancels).
      - Like `pk2cmd`, the scan tries the groups that never put a high programming voltage (VPP) on MCLR first and the high-voltage groups last. Still, scan only with a good programming connection; if unsure, select the device by hand and use *Read ID*.
      - The first detection builds the group and ID tables (a few seconds) and caches them.
    - **By hand:** type in the device box; the list filters as you type (for example `PIC16F1939`, `PIC32MX795F512L`).
@@ -146,6 +146,7 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.13 | 04.12.2026 | *Detect on board* is about twice as fast: every try closes ipecmd as soon as it has the ID answer, also when the try fails (a wrong group used to wait about 9 s for ipecmd to shut down). Tested on a PIC18 board with a PICkit 4: same-group device 9.4 s, wrong device selected 19.6 s (was 37 s), full scan with no known devices 58 s. |
 | 1.0.12 | 04.12.2026 | *Quick finish* option (on by default): ipecmd is closed right after "Operation Succeeded" instead of waiting about 9 s for it to shut down. Tested on a PIC18 board with a PICkit 4: Program 22 s → 13 s, Read ID 18 s → 9.5 s, Read to hex file complete, next connection fine. Progress bar scaled for it. Progress bar tested on a board (1.0.11). |
 | 1.0.11 | 04.12.2026 | Progress bar for ipecmd operations: it follows the phases in the ipecmd output (starting, connecting, device found, erasing, programming, closing) and the status bar shows the phase and the percentage. Tested with recorded ipecmd output; not yet on a board. |
 | 1.0.10 | 04.12.2026 | The taskbar shows the program icon instead of the Python icon (own Windows AppUserModelID). |
