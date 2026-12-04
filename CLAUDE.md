@@ -13,7 +13,8 @@ repository only.
 - Messages to the user in the chat stay Turkish.
 
 ## GitHub
-- Remote: `git@github.com:bemelab/pickit4-programmer.git` (private, created 04.12.2026).
+- Remote: `git@github.com:bemelab/pickit4-programmer.git` (created 04.12.2026 private, made public the same day).
+  Changing visibility asks for GitHub "Confirm access" (sudo mode); the user approves it.
   The local folder keeps its old name `pickit4-programlayici`.
 - `gh` is not logged in on this computer; SSH works as `bemelab`. A new GitHub
   repository is created in the desktop app's built-in browser (github.com/new,
