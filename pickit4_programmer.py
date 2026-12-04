@@ -24,7 +24,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.7"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -133,17 +133,35 @@ TEXTS = {
                      "Device from the hex: {part}  ({source})"),
     "log_hex_part_same": ("Hex'in i\u015flemcisi se\u00e7ili i\u015flemciyle ayn\u0131: {part}",
                           "The hex device matches the selected device: {part}"),
-    "msg_no_candidates": ("Denenecek i\u015flemci yok. \u0130\u015flemciyi bir kez elle se\u00e7in "
-                          "ya da settings.json i\u00e7indeki known_parts listesine ekleyin.",
-                          "No device to try. Select the device by hand once, or add it "
-                          "to known_parts in settings.json."),
     "log_detect_list": ("Denenecek: {parts}  (her biri ~18 sn)", "To try: {parts}  (~18 s each)"),
-    "log_trying": ("--- {part} deneniyor ---", "--- trying {part} ---"),
-    "log_not_part": ("{part} de\u011fil.", "Not {part}."),
     "log_none_matched": ("Bilinen i\u015flemcilerden hi\u00e7biri de\u011fil: i\u015flemciyi elle se\u00e7in "
                          "(bir kez bulunan sonra listeye eklenir).",
                          "None of the known devices: select the device by hand "
                          "(once found it is added to the list)."),
+    "log_trying_group": ("--- {index}/{total}: {part} ile deneniyor ({count} i\u015flemcilik grup) ---",
+                         "--- {index}/{total}: trying with {part} (group of {count} devices) ---"),
+    "log_id_read": ("Kart\u0131n kimli\u011fi {id}: {parts}", "Board device ID {id}: {parts}"),
+    "log_id_unknown": ("Kart\u0131n kimli\u011fi {id}, ama bu grupta bu kimlikte i\u015flemci yok.",
+                       "Board device ID {id}, but no device in this group has that ID."),
+    "log_no_answer_group": ("Bu grupta yan\u0131t yok.", "No answer in this group."),
+    "log_no_groups": ("Ara\u00e7 paketinde scripts.xml bulunamad\u0131; yaln\u0131z aday i\u015flemciler tek tek denenecek.",
+                      "No scripts.xml in the tool pack; only the candidate devices are tried one by one."),
+    "log_candidates_failed": ("Aday i\u015flemcilerin gruplar\u0131nda bulunamad\u0131.",
+                              "Not found in the groups of the candidate devices."),
+    "log_full_scan": ("B\u00fct\u00fcn gruplar taran\u0131yor: {count} deneme, en \u00e7ok ~{minutes} dk.",
+                      "Scanning all groups: {count} tries, up to ~{minutes} min."),
+    "msg_full_scan": ("Aday i\u015flemcilerin gruplar\u0131nda bulunamad\u0131.\n\n"
+                      "B\u00fct\u00fcn i\u015flemci gruplar\u0131 taran\u0131n m\u0131? Bu birka\u00e7 dakika s\u00fcrebilir "
+                      "(Durdur ile kesilebilir).\n\nUyar\u0131: tarama s\u0131ras\u0131nda baz\u0131 gruplar MCLR'ye "
+                      "y\u00fcksek programlama gerilimi (VPP) uygular. Bunlar en sona b\u0131rak\u0131l\u0131r, ama "
+                      "ba\u011flant\u0131 sorunu varsa karttaki i\u015flemci bu gerilimi g\u00f6rebilir. "
+                      "Ba\u011flant\u0131dan emin de\u011filseniz \u00f6nce i\u015flemciyi elle se\u00e7ip Kimlik oku ile deneyin.",
+                      "Not found in the groups of the candidate devices.\n\n"
+                      "Scan all device groups? This can take several minutes (Stop cancels it).\n\n"
+                      "Warning: during the scan some groups put a high programming voltage (VPP) "
+                      "on MCLR. They are tried last, but with a connection problem the device on "
+                      "the board may see that voltage. If you are not sure about the connection, "
+                      "select the device by hand first and try Read ID."),
     "log_detected": ("Karttaki i\u015flemci: {part}", "Device on the board: {part}"),
     "log_stopped": ("\u0130\u015flem durduruldu.", "Operation stopped."),
     "log_cannot_run": ("\u00c7al\u0131\u015ft\u0131r\u0131lamad\u0131: {error}", "Could not run: {error}"),
@@ -355,6 +373,133 @@ def scan_devices(ipecmd_path):
     return sorted(names)
 
 
+# ---------------------------------------------------------------------------
+# Board detection data (the pk2cmd auto-detect idea, adapted to ipecmd)
+#
+# pk2cmd enters programming mode with each family's script, reads the raw
+# device ID and looks it up in its device table. ipecmd cannot run raw scripts,
+# but when it is given a device whose programming entry and device ID scripts
+# are the same as those of the device on the board, it reports the real ID
+# ("Target Device ID (0x....) is a valid Device ID but does not match ...").
+# So the devices are grouped by those scripts (from the tool pack scripts.xml),
+# one device per group is tried, and the reported ID is looked up in the
+# DeviceIDSector values of the device packs.
+# ---------------------------------------------------------------------------
+
+# scripts that decide whether two devices answer the same ID read
+DETECT_SCRIPT_KEYS = ("EnterTMOD_HV", "EnterTMOD_LV", "GetDeviceID", "ExitTMOD")
+# tool pack folder per -TP tool name; the first one found is used
+TOOL_PACKS = {"PK4": "PICkit4_TP", "SNAP": "Snap_TP", "ICD4": "ICD4_TP", "PKOB4": "PKOB4_TP"}
+
+
+def _cache_path(name):
+    os.makedirs(WORK_DIR, exist_ok=True)
+    return os.path.join(WORK_DIR, name)
+
+
+def find_scripts_xml(ipecmd_path, tool="PK4"):
+    """scripts.xml of the tool pack (selected tool first, then PICkit4, then any)."""
+    names = [TOOL_PACKS.get(tool), "PICkit4_TP"] + sorted(set(TOOL_PACKS.values()))
+    for root in pack_dirs_for(ipecmd_path):
+        for name in [n for n in names if n]:
+            found = sorted(glob.glob(os.path.join(root, "*", name, "*", "firmware", "scripts.xml")))
+            if found:
+                return found[-1]
+    return None
+
+
+def load_detect_groups(scripts_xml):
+    """{DEVICE: (group key, has HV entry)} from scripts.xml, cached in WORK_DIR."""
+    import hashlib
+    import xml.etree.ElementTree as ET
+    st = os.stat(scripts_xml)
+    stamp = f"{os.path.abspath(scripts_xml)}|{st.st_size}|{int(st.st_mtime)}"
+    cache = _cache_path("detect_groups.json")
+    try:
+        with open(cache, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if data.get("stamp") == stamp:
+            return {k: tuple(v) for k, v in data["groups"].items()}
+    except (OSError, ValueError, KeyError):
+        pass
+    scripts = {}
+    for _event, el in ET.iterparse(scripts_xml, events=("end",)):
+        if el.tag != "script":
+            continue
+        func = el.findtext("function") or ""
+        if func in DETECT_SCRIPT_KEYS:
+            body = "".join((b.text or "").strip() for b in el.iter("byte"))
+            digest = hashlib.md5(body.encode("ascii")).hexdigest()[:12]
+            for p in el.findall("processor"):
+                scripts.setdefault((p.text or "").strip().upper(), {})[func] = digest
+        el.clear()
+    groups = {}
+    for part, funcs in scripts.items():
+        if "GetDeviceID" in funcs:
+            key = "-".join(funcs.get(k) or "x" for k in DETECT_SCRIPT_KEYS)
+            groups[part] = (key, "EnterTMOD_HV" in funcs)
+    try:
+        with open(cache, "w", encoding="utf-8") as fh:
+            json.dump({"stamp": stamp, "groups": groups}, fh)
+    except OSError:
+        pass
+    return groups
+
+
+_DEVID_RE = re.compile(r"<edc:DeviceIDSector\b([^>]*)>", re.I)
+_ATTR_RE = re.compile(r'edc:(mask|value)="(0x[0-9A-Fa-f]+)"')
+
+
+def load_device_ids(ipecmd_path):
+    """{DEVICE: (id value, id mask)} from the edc files of the device packs, cached."""
+    files = []
+    for root in pack_dirs_for(ipecmd_path):
+        files += glob.glob(os.path.join(root, "*", "*_DFP", "*", "edc", "*.PIC"))
+    stamp = f"{len(files)}|" + "|".join(sorted({os.path.dirname(os.path.dirname(f)) for f in files}))
+    cache = _cache_path("device_ids.json")
+    try:
+        with open(cache, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if data.get("stamp") == stamp:
+            return {k: tuple(v) for k, v in data["ids"].items()}
+    except (OSError, ValueError, KeyError):
+        pass
+    ids = {}
+    for path in files:
+        match = None
+        try:
+            # the DeviceIDSector entry is near the start; stop reading once found
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                text = ""
+                while not match:
+                    chunk = fh.read(65536)
+                    if not chunk:
+                        break
+                    text = text[-512:] + chunk
+                    match = _DEVID_RE.search(text)
+        except OSError:
+            continue
+        if not match:
+            continue
+        attrs = dict(_ATTR_RE.findall(match.group(1)))
+        if "value" in attrs:
+            value = int(attrs["value"], 16)
+            mask = int(attrs.get("mask", "0xFFFFFFFF"), 16)
+            ids[os.path.splitext(os.path.basename(path))[0].upper()] = (value, mask)
+    try:
+        with open(cache, "w", encoding="utf-8") as fh:
+            json.dump({"stamp": stamp, "ids": ids}, fh)
+    except OSError:
+        pass
+    return ids
+
+
+def match_device_id(raw_id, parts, device_ids):
+    """Devices among parts whose DeviceIDSector value matches raw_id under its mask."""
+    return [p for p in parts if p in device_ids
+            and (raw_id & device_ids[p][1]) == (device_ids[p][0] & device_ids[p][1])]
+
+
 def part_argument(name):
     """Convert a device name to the form ipecmd -P expects (PIC16F1939 -> 16F1939)."""
     name = name.strip().upper()
@@ -504,7 +649,7 @@ class App(tk.Tk):
         self._build_menu()
         self._build_ui()
         self._init_ipecmd()
-        self.after(100, self._poll_output)
+        self._poll_id = self.after(100, self._poll_output)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # -- variables ----------------------------------------------------------
@@ -661,7 +806,7 @@ class App(tk.Tk):
         self.txt.tag_configure("err", foreground="#c0141e", font=("Consolas", 9, "bold"))
 
         # status bar
-        self.progress = ttk.Progressbar(self.body, mode="indeterminate")
+        self.progress = ttk.Progressbar(self.body, mode="determinate", value=0)
         self.progress.pack(fill="x", side="bottom")
         ttk.Label(self.body, textvariable=self.v_status, anchor="w", padding=(8, 2)).pack(
             fill="x", side="bottom")
@@ -852,7 +997,8 @@ class App(tk.Tk):
     def _base_args(self, part=None):
         """Common arguments: part, tool, power and interface options. None on error.
 
-        With part given (board auto detection) the part checks are skipped.
+        With part given the part checks are skipped; part="" leaves -P out (board
+        detection adds it per try).
         """
         ipe = self.v_ipecmd.get().strip()
         prefix = ipecmd_command(ipe) if os.path.isfile(ipe) else None
@@ -867,7 +1013,7 @@ class App(tk.Tk):
             if self.devices and part.upper() not in self.devices:
                 if not messagebox.askyesno(t("app_name"), t("msg_part_not_installed", part=part)):
                     return None
-        args = prefix + ["-P" + part_argument(part)]
+        args = prefix + (["-P" + part_argument(part)] if part else [])
         serial = self.v_serial.get().strip()
         args.append("-TS" + serial if serial else "-TP" + self.v_tool.get())
         if self.v_power.get():
@@ -973,58 +1119,115 @@ class App(tk.Tk):
             self._run(args + ["-F" + hex_path, "-K"], t("op_checksum"))
 
     def do_detect_part(self):
-        """Find the processor on the board by trying candidate parts with -I."""
+        """Find the device on the board (see the board detection notes above)."""
         if self.busy:
+            return
+        args = self._base_args(part="")
+        if not args:
             return
         candidates = []
         for p in ([self.v_part.get()] + self.settings.get("recent_parts", [])
                   + self.settings.get("known_parts", [])):
-            p = normalize_part(p) if p.strip() else ""
-            if p and p.upper() not in (c.upper() for c in candidates):
-                if not self.devices or p.upper() in self.devices:
-                    candidates.append(p)
-        if not candidates:
-            messagebox.showinfo(t("app_name"), t("msg_no_candidates"))
-            return
-        jobs = []
-        for p in candidates:
-            args = self._base_args(part=p)
-            if not args:
-                return
-            jobs.append((p, args + ["-I"]))
+            p = normalize_part(p).upper() if p.strip() else ""
+            if p and p not in candidates and (not self.devices or p in self.devices):
+                candidates.append(p)
         self._store_settings()
-        os.makedirs(WORK_DIR, exist_ok=True)
         title = t("op_detect")
         self.log(f"\n=== {title} ({time.strftime('%H:%M:%S')}) ===", "cmd")
-        self.log(t("log_detect_list", parts=", ".join(candidates)), "cmd")
         self._set_busy(True, t("status_detecting"))
-        threading.Thread(target=self._detect_worker, args=(jobs, title), daemon=True).start()
+        job = {"title": title, "candidates": candidates, "base": args,
+               "ipecmd": self.v_ipecmd.get().strip(), "tool": self.v_tool.get(),
+               "devices": list(self.devices)}
+        threading.Thread(target=self._detect_worker, args=(job, False), daemon=True).start()
 
-    def _detect_worker(self, jobs, title):
+    @staticmethod
+    def _detect_plan(job, full):
+        """Ordered [(device to try, group parts)]: candidate groups, then (full) the rest.
+
+        The rest goes like pk2cmd's search order: groups that never raise MCLR to a
+        high programming voltage first, then the high-voltage groups, larger first.
+        """
+        scripts_xml = find_scripts_xml(job["ipecmd"], job["tool"])
+        groups = load_detect_groups(scripts_xml) if scripts_xml else {}
+        installed = set(job["devices"]) if job["devices"] else set(groups)
+        members = {}
+        for part, (key, _hv) in groups.items():
+            if part in installed:
+                members.setdefault(key, []).append(part)
+        plan, used = [], set()
+        for p in job["candidates"]:
+            key = groups.get(p, (None,))[0]
+            if key is None:
+                plan.append((p, [p]))
+            elif key not in used:
+                used.add(key)
+                plan.append((p, sorted(members.get(key, [p]))))
+        if full:
+            # the candidate groups were tried in the first pass
+            plan = []
+            rest = [k for k in members if k not in used]
+            hv = {k: any(groups[p][1] for p in members[k]) for k in rest}
+            rest.sort(key=lambda k: (hv[k], -len(members[k])))
+            for k in rest:
+                parts = sorted(members[k])
+                plan.append((parts[0], parts))
+        return plan, bool(groups)
+
+    def _detect_worker(self, job, full):
         start = time.time()
+        title = job["title"]
+        try:
+            plan, have_groups = self._detect_plan(job, full)
+            device_ids = load_device_ids(job["ipecmd"])
+        except (OSError, ValueError) as exc:
+            self.out_queue.put(("line", t("log_cannot_run", error=exc)))
+            self.out_queue.put(("done", (title, 1, time.time() - start)))
+            return
+        if not have_groups:
+            self.out_queue.put(("line", t("log_no_groups")))
+        if full:
+            self.out_queue.put(("line", t("log_full_scan", count=len(plan),
+                                          minutes=max(1, round(len(plan) * 18 / 60)))))
+        elif plan:
+            self.out_queue.put(("line", t("log_detect_list",
+                                          parts=", ".join(p for p, _ in plan))))
         found = None
-        for part, args in jobs:
+        for i, (part, parts) in enumerate(plan, 1):
             if self.stop_requested:
                 break
-            self.out_queue.put(("line", t("log_trying", part=part)))
+            self.out_queue.put(("line", t("log_trying_group", part=part, count=len(parts),
+                                          index=i, total=len(plan))))
+            args = job["base"] + ["-P" + part_argument(part), "-I"]
             code, lines = self._exec(args, echo=False)
             text = "\n".join(lines)
-            if re.search(r"Target device \S+ found", text, re.I):
-                found = part
-                for line in lines:
-                    if "found" in line.lower() or "revision" in line.lower() or "volt" in line.lower():
-                        self.out_queue.put(("line", line))
+            match = re.search(r"Target device (\S+) found", text, re.I)
+            if match:
+                found = normalize_part(match.group(1)).upper()
                 break
             if "programmer not found" in text.lower():
                 self.out_queue.put(("line", "Programmer not found."))
                 self.out_queue.put(("done", (title, 9, time.time() - start)))
                 return
-            self.out_queue.put(("line", t("log_not_part", part=part)))
+            match = re.search(r"Target Device ID \((0x[0-9A-Fa-f]+)\)", text)
+            raw = int(match.group(1), 16) if match else 0
+            if raw:
+                hits = match_device_id(raw, parts, device_ids)
+                if hits:
+                    found = hits[0]
+                    self.out_queue.put(("line", t("log_id_read", id=f"0x{raw:X}",
+                                                  parts=", ".join(hits[:6]))))
+                    break
+                self.out_queue.put(("line", t("log_id_unknown", id=f"0x{raw:X}")))
+            else:
+                self.out_queue.put(("line", t("log_no_answer_group")))
         if found:
             self.out_queue.put(("detected", found))
+            self.out_queue.put(("done", (title, 0, time.time() - start)))
+        elif not full and not self.stop_requested:
+            self.out_queue.put(("ask_full", job))
         else:
             self.out_queue.put(("line", t("log_none_matched")))
-        self.out_queue.put(("done", (title, 0 if found else 1, time.time() - start)))
+            self.out_queue.put(("done", (title, 1, time.time() - start)))
 
     def do_stop(self):
         self.stop_requested = True
@@ -1042,9 +1245,12 @@ class App(tk.Tk):
             self.stop_requested = False
         self.btn_stop.configure(state="normal" if busy else "disabled")
         if busy:
+            self.progress.configure(mode="indeterminate")
             self.progress.start(12)
         else:
             self.progress.stop()
+            # an idle indeterminate bar still shows its block; show an empty bar
+            self.progress.configure(mode="determinate", value=0)
         if status:
             self.v_status.set(status)
 
@@ -1106,6 +1312,14 @@ class App(tk.Tk):
                         self.log(t("log_no_response"), "err")
                 elif kind == "seen":
                     self._remember_part(data)
+                elif kind == "ask_full":
+                    self.log(t("log_candidates_failed"))
+                    if messagebox.askyesno(t("app_name"), t("msg_full_scan"), icon="warning"):
+                        threading.Thread(target=self._detect_worker, args=(data, True),
+                                         daemon=True).start()
+                    else:
+                        self.log(t("log_none_matched"))
+                        self._set_busy(False, t("status_failed", title=data["title"], code=1))
                 elif kind == "detected":
                     self.v_part.set(data)
                     self._remember_part(data)
@@ -1123,7 +1337,7 @@ class App(tk.Tk):
                     self.process = None
         except queue.Empty:
             pass
-        self.after(100, self._poll_output)
+        self._poll_id = self.after(100, self._poll_output)
 
     # -- settings -----------------------------------------------------------
     def _store_settings(self):
@@ -1150,6 +1364,7 @@ class App(tk.Tk):
             return
         self.do_stop()
         self._store_settings()
+        self.after_cancel(self._poll_id)
         self.destroy()
 
 
