@@ -2,7 +2,7 @@
 
 # PICkit4 Programmer
 
-Last update: 04.12.2026 · Version 1.0.10
+Last update: 04.12.2026 · Version 1.0.11
 
 A simple desktop GUI for programming Microchip microcontrollers with a **PICkit 4**, written in Python / Tkinter. It also works with the PICkit 3, MPLAB Snap, ICD 3 / ICD 4, PICkit On Board 4 and REAL ICE.
 
@@ -97,6 +97,8 @@ When `ipe\` exists, the program always uses it. `ipecmd` locates its device pack
 
 Program and Erase ask for confirmation and show the device, the programmer and the power setting. The full `ipecmd` command line of every operation is written to the log.
 
+During an operation the progress bar and the status bar show its phase (starting `ipecmd`, connecting, device found, erasing, programming, verifying, closing) and a percentage. `ipecmd` reports no percentage of its own, so the bar follows the phases in its output; about half of the time goes to starting and closing the Java program.
+
 **Menus**
 - **File → Exit**
 - **Language → English / Türkçe.** Changes every screen text, dialog and log message; the output of `ipecmd` itself stays in English. The program starts in English the first time; after that it starts in the language selected last. The language cannot be changed while an operation is running.
@@ -142,6 +144,7 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.11 | 04.12.2026 | Progress bar for ipecmd operations: it follows the phases in the ipecmd output (starting, connecting, device found, erasing, programming, closing) and the status bar shows the phase and the percentage. Tested with recorded ipecmd output; not yet on a board. |
 | 1.0.10 | 04.12.2026 | The taskbar shows the program icon instead of the Python icon (own Windows AppUserModelID). |
 | 1.0.9 | 04.12.2026 | Temporary work folder renamed to `%TEMP%\pickit4_programmer` (its caches are rebuilt). |
 | 1.0.8 | 04.12.2026 | The program's own log messages and the status bar follow a language change (ipecmd output stays as it is). Program icon (`assets\icon.ico`, `assets\icon.png`) in the title bar, taskbar and About window. |
