@@ -2,7 +2,7 @@
 
 # PICkit4 Programmer
 
-Last update: 04.12.2026 · Version 1.0.8
+Last update: 04.12.2026 · Version 1.0.9
 
 A simple desktop GUI for programming Microchip microcontrollers with a **PICkit 4**, written in Python / Tkinter. It also works with the PICkit 3, MPLAB Snap, ICD 3 / ICD 4, PICkit On Board 4 and REAL ICE.
 
@@ -142,6 +142,7 @@ MPLAB IPE, its Java runtime, the device packs and the WinUSB driver belong to Mi
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.9 | 04.12.2026 | Temporary work folder renamed to `%TEMP%\pickit4_programmer` (its caches are rebuilt). |
 | 1.0.8 | 04.12.2026 | The program's own log messages and the status bar follow a language change (ipecmd output stays as it is). Program icon (`assets\icon.ico`, `assets\icon.png`) in the title bar, taskbar and About window. |
 | 1.0.7 | 04.12.2026 | *Detect on board* reads the board's device ID per programming group (from the tool pack `scripts.xml`) and looks it up in the device packs, like the `pk2cmd` auto-detect; optional scan of all groups, high-voltage groups last. Tested with a simulated `ipecmd`; not yet tested on a board. Empty progress bar when idle. Screenshots in the README. |
 | 1.0.6 | 04.12.2026 | Device-from-hex sources are configurable (`device_files`); built in: MPLAB X projects and `device.txt`. `known_parts` empty by default. README rewritten for general use. |

@@ -24,7 +24,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.8"
+APP_VERSION = "1.0.9"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -37,7 +37,7 @@ OLD_SETTINGS_FILE = os.path.join(SCRIPT_DIR, "ayarlar.json")
 BUNDLED_IPE_DIR = os.path.join(SCRIPT_DIR, "ipe")
 ICON_ICO = os.path.join(SCRIPT_DIR, "assets", "icon.ico")
 ICON_PNG = os.path.join(SCRIPT_DIR, "assets", "icon.png")
-WORK_DIR = os.path.join(tempfile.gettempdir(), "pickit4_programlayici")
+WORK_DIR = os.path.join(tempfile.gettempdir(), "pickit4_programmer")
 
 LANGUAGES = [("tr", "T\u00fcrk\u00e7e"), ("en", "English")]
 
