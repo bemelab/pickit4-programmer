@@ -255,7 +255,7 @@ DEFAULT_SETTINGS = {
     "vdd_first": False,
     "avr_interface": "",
     # Parts tried by "Detect on board", after the recently found ones.
-    # Default list of devices tried by board detection.
+    # Default list: the devices of the author's own boards; edit known_parts in settings.json.
     "known_parts": ["PIC18F65K40", "PIC18F6310"],
     "recent_parts": [],
 }

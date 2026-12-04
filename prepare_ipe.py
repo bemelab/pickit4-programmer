@@ -115,7 +115,7 @@ def copy_packs(src_roots, dst_root, all_tools):
 
 def main():
     ap = argparse.ArgumentParser(description="Builds a portable ipecmd copy (.\\ipe).")
-    ap.add_argument("--mplab", help="MPLAB X folder (example: C:\\Program Files\\Microchip\\MPLABX\\v6.00)")
+    ap.add_argument("--mplab", help="MPLAB X folder (example: \"C:\\Program Files\\Microchip\\MPLABX\\vX.YY\")")
     ap.add_argument("--all-tools", action="store_true",
                     help="All tool packs (Snap, ICD4, PKOB4 ...); default is PICkit4 only")
     args = ap.parse_args()

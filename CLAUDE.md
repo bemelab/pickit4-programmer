@@ -11,6 +11,10 @@ repository only.
 - Screen texts: the `TEXTS` table in `pickit4_programmer.py` holds Turkish and
   English; add both together. The default language is English.
 - Messages to the user in the chat stay Turkish.
+- Examples in README, docs, help texts and comments are generic (user decision
+  04.12.2026): placeholders such as `<MPLAB X folder>`, `vX.YY`, `<device>` or
+  common parts (PIC16F1939 ...), never paths, folders, product names or project
+  layouts taken from the author's computer or company.
 
 ## GitHub
 - Remote: `git@github.com:bemelab/pickit4-programmer.git` (created 04.12.2026 private, made public the same day).
