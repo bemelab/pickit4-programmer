@@ -24,7 +24,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-APP_VERSION = "1.0.9"
+APP_VERSION = "1.0.10"
 APP_DATE = "04.12.2026"
 APP_AUTHOR = "Elfatek - Dr. S\u00fcleyman Canan"
 PROJECT_URL = "https://github.com/bemelab/pickit4-programmer"
@@ -1408,7 +1408,24 @@ class App(tk.Tk):
         self.destroy()
 
 
+def set_app_user_model_id():
+    """Give the process its own taskbar identity.
+
+    Without it Windows groups the window under pythonw.exe and shows the
+    Python icon in the taskbar instead of the window icon.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "bemelab.PICkit4Programmer")
+    except (AttributeError, OSError):
+        pass
+
+
 def main():
+    set_app_user_model_id()
     App().mainloop()
 
 
