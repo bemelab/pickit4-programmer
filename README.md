@@ -87,7 +87,7 @@ Program and Erase ask for confirmation and show the device, the programmer and t
 
 **Menus**
 - **File → Exit**
-- **Language → English / Türkçe.** Changes every screen text, dialog and log message; the output of `ipecmd` itself stays in English. The choice is saved; it cannot be changed while an operation is running.
+- **Language → English / Türkçe.** Changes every screen text, dialog and log message; the output of `ipecmd` itself stays in English. The program starts in English the first time; after that it starts in the language selected last. The language cannot be changed while an operation is running.
 - **Help → About.** Version, the `ipecmd` in use (local copy or installed MPLAB X), number of devices, Python / Tk version and the project link.
 
 ## Settings

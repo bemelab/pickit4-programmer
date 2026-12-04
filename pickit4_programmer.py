@@ -649,7 +649,7 @@ class App(tk.Tk):
         self._build_menu()
         self._build_ui()
         self._init_ipecmd()
-        self.after(100, self._poll_output)
+        self._poll_id = self.after(100, self._poll_output)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # -- variables ----------------------------------------------------------
@@ -1334,7 +1334,7 @@ class App(tk.Tk):
                     self.process = None
         except queue.Empty:
             pass
-        self.after(100, self._poll_output)
+        self._poll_id = self.after(100, self._poll_output)
 
     # -- settings -----------------------------------------------------------
     def _store_settings(self):
@@ -1361,6 +1361,7 @@ class App(tk.Tk):
             return
         self.do_stop()
         self._store_settings()
+        self.after_cancel(self._poll_id)
         self.destroy()
 
 
